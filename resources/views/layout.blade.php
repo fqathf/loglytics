@@ -1,173 +1,316 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="light">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="X-UA-Compatible" content="ie=edge">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
-    <title>@yield('title', 'Loglytics') - Log Viewer</title>
-
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- DataTables Bootstrap 5 -->
-    <link href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    <link href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css" rel="stylesheet">
-    <!-- Toastr -->
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/2.0.1/toastr.min.css" rel="stylesheet">
-    <!-- Flatpickr -->
-    <link href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" rel="stylesheet">
-
-    <!-- Feather Icons -->
-    <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
-
+    <title>@yield('title', 'Loglytics')</title>
+    <script src="https://unpkg.com/feather-icons"></script>
     <style>
-        [data-bs-theme="light"] body { background-color: #f8f9fa; }
-        [data-bs-theme="dark"] body { background-color: #1a1d21; color: #d0d2d6; }
-        [data-bs-theme="dark"] .card { background-color: #283046; }
-        [data-bs-theme="dark"] .card-header { background-color: #2c3450; border-bottom-color: #3b4260; }
-        [data-bs-theme="dark"] .table { color: #d0d2d6; }
-        [data-bs-theme="dark"] .table-light, [data-bs-theme="dark"] .table thead { background-color: #2c3450; color: #d0d2d6; }
-        [data-bs-theme="dark"] .form-control, [data-bs-theme="dark"] .form-select { background-color: #283046; border-color: #3b4260; color: #d0d2d6; }
-        [data-bs-theme="dark"] .text-muted { color: #a0a8c0 !important; }
-        [data-bs-theme="dark"] .navbar-dark { background-color: #1a1d21 !important; border-bottom: 1px solid #3b4260; }
-        [data-bs-theme="dark"] .btn-outline-secondary { color: #a0a8c0; border-color: #3b4260; }
-        [data-bs-theme="dark"] .btn-outline-secondary:hover { background-color: #3b4260; color: #fff; }
-        [data-bs-theme="dark"] .bg-light { background-color: #283046 !important; }
-        [data-bs-theme="dark"] .modal-content { background-color: #283046; }
-        [data-bs-theme="dark"] .modal-header { background-color: #2c3450; }
+/* ========================================
+   Loglytics Pure CSS — Zero Dependencies
+   ======================================== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f6fa;--surface:#fff;--border:#e2e5ec;--text:#1e272c;--muted:#6b7a8d;
+  --primary:#4361ee;--primary-hover:#3a56d4;--danger:#ef4444;--danger-hover:#dc2626;
+  --success:#22c55e;--success-hover:#16a34a;--warning:#f59e0b;--info:#06b6d4;
+  --radius:8px;--shadow:0 1px 3px rgba(0,0,0,.08);--shadow-lg:0 4px 12px rgba(0,0,0,.12);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"SFMono-Regular",Menlo,Monaco,Consolas,monospace;
+  --nav-bg:#1e293b;--nav-text:#f1f5f9;
+  --card-bg:#fff;--card-header-bg:#f8fafc;--card-border:#e2e5ec;
+  --input-bg:#fff;--input-border:#d1d5db;--input-text:#1e272c;
+  --table-bg:#fff;--table-stripe:#f9fafb;--table-header-bg:#f1f5f9;
+  --code-bg:#f1f5f9;
+}
+[data-theme="dark"]{
+  --bg:#0f172a;--surface:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;
+  --nav-bg:#0f172a;--card-bg:#1e293b;--card-header-bg:#253349;--card-border:#334155;
+  --input-bg:#0f172a;--input-border:#475569;--input-text:#e2e8f0;
+  --table-bg:#1e293b;--table-stripe:#253349;--table-header-bg:#253349;
+  --code-bg:#0f172a;
+}
+html{font-size:14px}
+body{font-family:var(--font);background:var(--bg);color:var(--text);line-height:1.6}
+a{color:var(--primary);text-decoration:none}
+a:hover{text-decoration:underline}
 
-        .navbar-brand { font-weight: 700; font-size: 1.25rem; }
-        .card { border: none; box-shadow: 0 0.125rem 0.25rem rgba(0,0,0,.075); border-radius: .5rem; }
-        .card-header { background-color: #fff; border-bottom: 1px solid rgba(0,0,0,.06); }
-        
-        .severity-critical { background-color: #dc3545 !important; }
-        .severity-high { background-color: #ff9f43 !important; }
-        .severity-medium { background-color: #ffc107 !important; color: #000; }
-        .severity-low { background-color: #28a745 !important; }
+/* Navbar */
+.navbar{background:var(--nav-bg);color:var(--nav-text);padding:.75rem 1.5rem;display:flex;align-items:center;justify-content:space-between}
+.navbar-brand{font-weight:700;font-size:1.15rem;color:var(--nav-text);display:flex;align-items:center;gap:.5rem}
+.navbar-brand:hover{text-decoration:none;color:var(--nav-text)}
 
-        .trend-increasing { color: #dc3545; }
-        .trend-stable { color: #6c757d; }
-        .trend-decreasing { color: #28a745; }
+/* Layout */
+.container{max-width:1200px;margin:0 auto;padding:1.5rem}
+.mb-1{margin-bottom:.5rem}.mb-2{margin-bottom:1rem}.mb-3{margin-bottom:1.5rem}.mb-4{margin-bottom:2rem}
+.mt-1{margin-top:.5rem}.mt-2{margin-top:1rem}.mt-3{margin-top:1.5rem}
+.me-1{margin-right:.5rem}.me-2{margin-right:1rem}
+.p-1{padding:.5rem}.p-2{padding:1rem}.p-3{padding:1.5rem}
+.py-1{padding-top:.5rem;padding-bottom:.5rem}.py-2{padding-top:1rem;padding-bottom:1rem}
+.px-1{padding-left:.5rem;padding-right:.5rem}.px-2{padding-left:1rem;padding-right:1rem}
+.d-flex{display:flex}.d-block{display:block}.d-none{display:none}
+.flex-wrap{flex-wrap:wrap}.gap-1{gap:.5rem}.gap-2{gap:1rem}
+.align-center{align-items:center}.justify-between{justify-content:space-between}
+.text-center{text-align:center}.text-right{text-align:right}
+.text-muted{color:var(--muted)}.text-danger{color:var(--danger)}.text-success{color:var(--success)}
+.text-warning{color:var(--warning)}.text-info{color:var(--info)}.text-primary{color:var(--primary)}
+.text-white{color:#fff}
+.fw-bold{font-weight:700}.fw-normal{font-weight:400}
+.small{font-size:.85rem}
+.mb-0{margin-bottom:0}.mt-0{margin-top:0}
 
-        .level-ERROR { background-color: #dc3545 !important; }
-        .level-WARNING { background-color: #ff9f43 !important; }
-        .level-INFO { background-color: #17a2b8 !important; }
-        .level-DEBUG { background-color: #6c757d !important; }
+/* Grid */
+.row{display:flex;flex-wrap:wrap;margin:0 -.5rem}
+.col{flex:1;padding:0 .5rem}
+.col-12{width:100%;padding:0 .5rem}
+.col-6{width:50%;padding:0 .5rem}
+.col-4{width:33.333%;padding:0 .5rem}
+.col-3{width:25%;padding:0 .5rem}
+@media(max-width:768px){
+  .col,.col-3,.col-4,.col-6{width:100%}
+}
 
-        .badge-status-solved { background-color: #28a745 !important; cursor: pointer; }
-        .badge-status-open { background-color: #dc3545 !important; cursor: pointer; }
-        .badge-status-solved:hover, .badge-status-open:hover { opacity: 0.85; }
+/* Card */
+.card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.card-header{background:var(--card-header-bg);padding:1rem 1.25rem;border-bottom:1px solid var(--card-border);display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.card-header h5,.card-header h4{font-size:1rem;font-weight:600;margin:0}
+.card-body{padding:1.25rem}
+.card-body.py-1{padding-top:.5rem;padding-bottom:.5rem}
+.card-body.py-2{padding-top:.75rem;padding-bottom:.75rem}
 
-        .stacktrace-container {
-            background: #283046;
-            color: #d0d2d6;
-            padding: 1rem;
-            border-radius: .375rem;
-            font-family: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
-            font-size: 0.8rem;
-            max-height: 400px;
-            overflow-y: auto;
-        }
-        .stacktrace-line {
-            padding: 0.25rem 0;
-            border-bottom: 1px solid rgba(255,255,255,0.1);
-        }
-        .stacktrace-line:hover { background: rgba(255,255,255,0.05); }
-        .stacktrace-index {
-            color: #ff9f43;
-            display: inline-block;
-            width: 40px;
-        }
+/* Stat Card */
+.stat-card .card-body{display:flex;align-items:center;justify-content:space-between}
+.stat-card h2{font-size:1.5rem;font-weight:700;margin:0}
+.stat-card .stat-label{color:var(--muted);font-size:.85rem;margin:0}
+.stat-icon{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 
-        .stat-card h2 { font-size: 1.5rem; font-weight: 700; }
-        .stat-card .card-body { padding: 1.25rem; }
+/* Table */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--table-bg)}
+th,td{padding:.65rem .75rem;text-align:left;border-bottom:1px solid var(--border);font-size:.9rem}
+th{background:var(--table-header-bg);font-weight:600;white-space:nowrap}
+tr:hover{background:var(--table-stripe)}
+td code{background:var(--code-bg);padding:.15rem .4rem;border-radius:4px;font-size:.85rem;font-family:var(--mono)}
 
-        .level-filter-btn.active { font-weight: 700; box-shadow: 0 0 0 2px currentColor; }
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .9rem;border-radius:6px;font-size:.875rem;font-weight:500;border:1px solid transparent;cursor:pointer;transition:all .15s;font-family:var(--font);white-space:nowrap}
+.btn:hover{text-decoration:none;opacity:.9}
+.btn-primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-danger{background:var(--danger);color:#fff;border-color:var(--danger)}
+.btn-danger:hover{background:var(--danger-hover)}
+.btn-success{background:var(--success);color:#fff;border-color:var(--success)}
+.btn-success:hover{background:var(--success-hover)}
+.btn-outline{background:transparent;color:var(--primary);border-color:var(--border)}
+.btn-outline:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn-outline-danger{background:transparent;color:var(--danger);border-color:var(--danger)}
+.btn-outline-danger:hover{background:var(--danger);color:#fff}
+.btn-outline-success{background:transparent;color:var(--success);border-color:var(--success)}
+.btn-outline-success:hover{background:var(--success);color:#fff}
+.btn-sm{padding:.3rem .65rem;font-size:.8rem}
+.btn-group{display:inline-flex;gap:0}
+.btn-group .btn{border-radius:0}
+.btn-group .btn:first-child{border-radius:6px 0 0 6px}
+.btn-group .btn:last-child{border-radius:0 6px 6px 0}
+.btn-group .btn+.btn{margin-left:-1px}
+.btn-group .btn.active{background:var(--primary);color:#fff;border-color:var(--primary);z-index:1}
+
+/* Badge */
+.badge{display:inline-flex;align-items:center;padding:.2rem .55rem;border-radius:9999px;font-size:.75rem;font-weight:600;line-height:1.4}
+.badge-danger{background:var(--danger);color:#fff}
+.badge-success{background:var(--success);color:#fff}
+.badge-warning{background:var(--warning);color:#000}
+.badge-info{background:var(--info);color:#fff}
+.badge-secondary{background:#6b7280;color:#fff}
+.badge-primary{background:var(--primary);color:#fff}
+.badge-light{background:var(--table-stripe);color:var(--text)}
+.badge-lg{padding:.35rem .75rem;font-size:.85rem}
+.badge-clickable{cursor:pointer;opacity:1;transition:opacity .15s}
+.badge-clickable:hover{opacity:.8}
+
+/* Level badges */
+.level-ERROR{background:var(--danger);color:#fff}
+.level-WARNING{background:var(--warning);color:#000}
+.level-INFO{background:var(--info);color:#fff}
+.level-DEBUG{background:#6b7280;color:#fff}
+.level-CRITICAL{background:#7c3aed;color:#fff}
+
+/* Severity */
+.severity-critical{background:var(--danger);color:#fff}
+.severity-high{background:#f97316;color:#fff}
+.severity-medium{background:var(--warning);color:#000}
+.severity-low{background:var(--success);color:#fff}
+
+/* Trend */
+.trend-increasing{color:var(--danger)}
+.trend-stable{color:var(--muted)}
+.trend-decreasing{color:var(--success)}
+
+/* Status */
+.status-solved{background:var(--success);color:#fff}
+.status-open{background:var(--danger);color:#fff}
+
+/* Forms */
+input[type="text"],input[type="search"],select{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.4rem .7rem;border-radius:6px;font-size:.875rem;font-family:var(--font)}
+input[type="text"]:focus,input[type="search"]:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px rgba(67,97,238,.15)}
+.form-label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.25rem;font-weight:500}
+
+/* Breadcrumb */
+.breadcrumb{list-style:none;display:flex;gap:.5rem;font-size:.85rem;padding:0;margin:0}
+.breadcrumb li{color:var(--muted)}
+.breadcrumb li a{color:var(--primary)}
+.breadcrumb li::after{content:"/";margin-left:.5rem;color:var(--muted)}
+.breadcrumb li:last-child::after{content:""}
+
+/* Alert */
+.alert{padding:.75rem 1rem;border-radius:6px;font-size:.9rem}
+.alert-danger{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+[data-theme="dark"] .alert-danger{background:#450a0a;color:#fca5a5;border-color:#7f1d1d}
+.alert-success{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
+.alert-light{background:var(--table-stripe);color:var(--muted);border:1px solid var(--border)}
+
+/* Modal */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center}
+.modal-overlay.active{display:flex}
+.modal{background:var(--card-bg);border-radius:var(--radius);box-shadow:var(--shadow-lg);width:90%;max-width:900px;max-height:85vh;display:flex;flex-direction:column}
+.modal-header{padding:1rem 1.25rem;border-bottom:1px solid var(--card-border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.modal-header.bg-danger{background:var(--danger);color:#fff}
+.modal-header.bg-danger .modal-title{color:#fff}
+.modal-body{padding:1.25rem;overflow-y:auto;flex:1}
+.modal-footer{padding:.75rem 1.25rem;border-top:1px solid var(--card-border);display:flex;justify-content:flex-end;gap:.5rem}
+.btn-close{background:none;border:none;font-size:1.2rem;cursor:pointer;color:inherit;padding:.25rem}
+.modal-header.bg-danger .btn-close{color:#fff}
+
+/* Spinner */
+.spinner{width:2rem;height:2rem;border:3px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:spin .6s linear infinite;margin:2rem auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Stacktrace */
+.stacktrace{background:#1e293b;color:#e2e8f0;padding:1rem;border-radius:6px;font-family:var(--mono);font-size:.8rem;max-height:400px;overflow-y:auto}
+.stacktrace-line{padding:.25rem 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.stacktrace-line:hover{background:rgba(255,255,255,.04)}
+.stacktrace-idx{color:#f59e0b;display:inline-block;width:40px}
+
+/* Code */
+code{background:var(--code-bg);padding:.15rem .4rem;border-radius:4px;font-family:var(--mono);font-size:.85rem}
+pre{background:var(--code-bg);padding:1rem;border-radius:6px;font-family:var(--mono);font-size:.8rem;overflow-x:auto;white-space:pre-wrap;word-wrap:break-word;max-height:300px;overflow-y:auto}
+
+/* Dropdown */
+.dropdown{position:relative;display:inline-block}
+.dropdown-menu{display:none;position:absolute;right:0;top:100%;background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);min-width:220px;z-index:100;padding:.5rem 0;margin-top:.25rem}
+.dropdown-menu.show{display:block}
+.dropdown-item{display:block;padding:.45rem .9rem;color:var(--text);font-size:.875rem;white-space:nowrap}
+.dropdown-item:hover{background:var(--table-stripe);text-decoration:none}
+.dropdown-item.active{background:var(--primary);color:#fff}
+.dropdown-item .small{display:block;font-size:.75rem;color:var(--muted)}
+.dropdown-item.active .small{color:rgba(255,255,255,.8)}
+
+/* Pagination (DataTables) */
+.dataTables_wrapper .dataTables_paginate{padding-top:1rem;text-align:right}
+.dataTables_wrapper .dataTables_paginate .paginate_button{display:inline-block;padding:.35rem .7rem;margin:0 2px;border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font-size:.85rem}
+.dataTables_wrapper .dataTables_paginate .paginate_button:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.dataTables_wrapper .dataTables_paginate .paginate_button.current{background:var(--primary);color:#fff;border-color:var(--primary)}
+.dataTables_wrapper .dataTables_paginate .paginate_button.disabled{opacity:.4;cursor:default}
+.dataTables_wrapper .dataTables_info{color:var(--muted);font-size:.85rem;padding-top:.75rem}
+.dataTables_wrapper .dataTables_length{padding-top:.5rem}
+.dataTables_wrapper .dataTables_length select{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.3rem .5rem;border-radius:4px}
+.dataTables_wrapper .dataTables_filter input{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.35rem .7rem;border-radius:6px;margin-left:.5rem}
+table.dataTable th,table.dataTable td{vertical-align:middle}
+
+/* Responsive */
+@media(max-width:640px){
+  .container{padding:1rem}
+  .row{flex-direction:column}
+  .col,.col-3,.col-4,.col-6,.col-12{width:100%;margin-bottom:.75rem}
+  .d-flex{flex-direction:column;gap:.5rem}
+  .navbar{padding:.75rem 1rem}
+  .modal{width:95%;max-height:90vh}
+}
+
+/* Theme toggle */
+.btn-theme{background:transparent;border:1px solid rgba(255,255,255,.2);color:var(--nav-text);padding:.35rem .6rem;border-radius:6px;cursor:pointer;display:flex;align-items:center}
+.btn-theme:hover{border-color:rgba(255,255,255,.4);opacity:.9}
     </style>
     @yield('stylesheets')
 </head>
 <body>
-
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container">
-            <a class="navbar-brand" href="{{ route('loglytics.index') }}">
-                <i data-feather="activity" style="width:20px;height:20px;"></i> Loglytics
-            </a>
-            <button class="btn btn-sm btn-outline-secondary" id="btnToggleTheme" title="Toggle dark mode">
-                <i data-feather="moon" style="width:16px;height:16px;"></i>
-            </button>
-        </div>
+    <nav class="navbar">
+        <a class="navbar-brand" href="{{ route('loglytics.index') }}">
+            <i data-feather="activity" style="width:20px;height:20px"></i> Loglytics
+        </a>
+        <button class="btn-theme" id="btnTheme" title="Toggle theme">
+            <i data-feather="moon" style="width:16px;height:16px" id="themeIcon"></i>
+        </button>
     </nav>
 
-    <!-- Main Content -->
-    <div class="container py-4">
+    <div class="container">
         @yield('content')
     </div>
 
-    <!-- Modal Detail (shared) -->
-    <div class="modal fade" id="logDetailModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header bg-danger text-white">
-                    <h5 class="modal-title">
-                        <i data-feather="file-text" class="me-1"></i> Log Detail
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body" id="logDetailContent">
-                    <div class="text-center py-5">
-                        <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Loading...</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                </div>
+    <!-- Shared Modal -->
+    <div class="modal-overlay" id="logDetailModal">
+        <div class="modal">
+            <div class="modal-header bg-danger">
+                <h5 class="modal-title"><i data-feather="file-text" style="width:18px;height:18px" class="me-1"></i> Log Detail</h5>
+                <button class="btn-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="logDetailContent">
+                <div class="spinner"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" onclick="closeModal()">Close</button>
             </div>
         </div>
     </div>
 
-    <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
-    <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
-    <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
-    <script src="https://cdn.datatables.net/responsive/2.5.0/js/responsive.bootstrap5.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/2.0.1/toastr.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
-        // Feather icons
-        feather.replace();
+    feather.replace();
 
-        // Toastr
-        toastr.options = { "closeButton": true, "progressBar": true, "positionClass": "toast-top-right" };
-
-        // Dark mode toggle
-        (function() {
-            var theme = localStorage.getItem('loglytics-theme') || 'light';
-            document.documentElement.setAttribute('data-bs-theme', theme);
-
-            document.getElementById('btnToggleTheme').addEventListener('click', function() {
-                var current = document.documentElement.getAttribute('data-bs-theme');
-                var next = current === 'dark' ? 'light' : 'dark';
-                document.documentElement.setAttribute('data-bs-theme', next);
-                localStorage.setItem('loglytics-theme', next);
-                feather.replace();
-            });
-        })();
-
-        function escapeHtml(text) {
-            if (!text) return '';
-            var div = document.createElement('div');
-            div.appendChild(document.createTextNode(text));
-            return div.innerHTML;
+    // Theme
+    (function(){
+        var t=localStorage.getItem('loglytics-theme')||'light';
+        document.documentElement.setAttribute('data-theme',t);
+        updateIcon(t);
+        document.getElementById('btnTheme').addEventListener('click',function(){
+            var c=document.documentElement.getAttribute('data-theme');
+            var n=c==='dark'?'light':'dark';
+            document.documentElement.setAttribute('data-theme',n);
+            localStorage.setItem('loglytics-theme',n);
+            updateIcon(n);
+            feather.replace();
+        });
+        function updateIcon(t){
+            var icon=document.getElementById('themeIcon');
+            icon.setAttribute('data-feather',t==='dark'?'sun':'moon');
+            feather.replace();
         }
+    })();
+
+    // Modal
+    function openModal(){document.getElementById('logDetailModal').classList.add('active')}
+    function closeModal(){document.getElementById('logDetailModal').classList.remove('active')}
+    document.getElementById('logDetailModal').addEventListener('click',function(e){if(e.target===this)closeModal()});
+
+    // Toast
+    function showToast(msg,type){
+        var colors={success:'#22c55e',error:'#ef4444',warning:'#f59e0b',info:'#06b6d4'};
+        var el=document.createElement('div');
+        el.style.cssText='position:fixed;top:1rem;right:1rem;padding:.75rem 1.25rem;border-radius:8px;color:#fff;font-size:.9rem;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,.15);animation:slideIn .3s ease;max-width:380px';
+        el.style.background=colors[type]||colors.info;
+        el.textContent=msg;
+        document.body.appendChild(el);
+        setTimeout(function(){el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(function(){el.remove()},300)},3000);
+    }
+
+    function escapeHtml(t){if(!t)return'';var d=document.createElement('div');d.appendChild(document.createTextNode(t));return d.innerHTML}
     </script>
+    <style>@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}</style>
     @yield('scripts')
 </body>
 </html>
