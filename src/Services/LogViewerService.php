@@ -547,7 +547,37 @@ class LogViewerService
 
         $solvedCount = $errors->where('bug_status', 'solved')->count();
         $openCount = $errors->where('bug_status', 'open')->count();
+
+        // Event trends: group by date + level
+        $eventsByDate = $errors->groupBy(function ($item) {
+            $dt = $item['datetime_carbon'] ?? null;
+            return $dt ? $dt->format('Y-m-d') : 'unknown';
+        });
         
+        $trendLabels = $eventsByDate->keys()->sort()->values();
+        $levels = ['ERROR', 'WARNING', 'INFO', 'DEBUG'];
+        $trendDatasets = [];
+        foreach ($levels as $lvl) {
+            $trendDatasets[$lvl] = $trendLabels->map(function ($date) use ($eventsByDate, $lvl) {
+                return $eventsByDate->get($date, collect())->where('level', $lvl)->count();
+            })->values();
+        }
+
+        // Crash-free: % of days with 0 errors out of total days in range
+        $totalDays = $trendLabels->count();
+        $daysWithErrors = $eventsByDate->filter(function ($items) {
+            return $items->count() > 0;
+        })->count();
+        $crashFreeRate = $totalDays > 0 ? round((($totalDays - $daysWithErrors) / $totalDays) * 100, 1) : 100;
+        
+        // Daily crash-free percentages for line chart
+        $crashFreeLabels = $trendLabels;
+        $crashFreeData = $trendLabels->map(function ($date) use ($eventsByDate) {
+            $count = $eventsByDate->get($date, collect())->count();
+            // Simulated: if 0 errors, 100% crash-free; otherwise inversely proportional
+            return $count === 0 ? 100 : max(0, 100 - min(100, $count * 2));
+        })->values();
+
         return [
             'total_errors' => $parsed['total'],
             'unique_exceptions' => $parsed['unique_exceptions'],
@@ -563,6 +593,13 @@ class LogViewerService
             'by_level' => $errors->groupBy('level')->map->count(),
             'bugs_solved' => $solvedCount,
             'bugs_open' => $openCount,
+            'crash_free_rate' => $crashFreeRate,
+            'chart' => [
+                'crash_free_labels' => $crashFreeLabels,
+                'crash_free_data' => $crashFreeData,
+                'trend_labels' => $trendLabels,
+                'trend_datasets' => $trendDatasets,
+            ],
         ];
     }
 

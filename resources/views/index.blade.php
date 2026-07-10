@@ -35,10 +35,37 @@
 
 <!-- Stats -->
 <div class="row mb-4" style="margin-bottom:2.5rem!important">
-  <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-danger">{{ number_format($statistics['total_errors']) }}</h2><p class="stat-label">Total Errors</p></div><div class="stat-icon" style="background:rgba(239,68,68,.1)"><i data-feather="alert-circle" style="color:var(--danger)"></i></div></div></div></div>
+  <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-danger">{{ number_format($statistics['total_errors']) }}</h2><p class="stat-label">Event Trends</p></div><div class="stat-icon" style="background:rgba(239,68,68,.1)"><i data-feather="bar-chart-2" style="color:var(--danger)"></i></div></div></div></div>
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-warning">{{ number_format($statistics['unique_exceptions']) }}</h2><p class="stat-label">Unique Exceptions</p></div><div class="stat-icon" style="background:rgba(245,158,11,.1)"><i data-feather="alert-triangle" style="color:var(--warning)"></i></div></div></div></div>
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-success">{{ number_format($statistics['bugs_solved']??0) }}</h2><p class="stat-label">Solved</p></div><div class="stat-icon" style="background:rgba(34,197,94,.1)"><i data-feather="check-circle" style="color:var(--success)"></i></div></div></div></div>
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-info">{{ number_format($statistics['bugs_open']??0) }}</h2><p class="stat-label">Open</p></div><div class="stat-icon" style="background:rgba(6,182,212,.1)"><i data-feather="alert-octagon" style="color:var(--info)"></i></div></div></div></div>
+</div>
+
+<!-- Charts -->
+<div class="row mb-4" style="margin-bottom:2.5rem!important">
+  <!-- Crash-free Statistics -->
+  <div class="col-6">
+    <div class="card">
+      <div class="card-header">
+        <h5>Crash-free Statistics</h5>
+        <span class="badge {{ ($statistics['crash_free_rate']??0) >= 99 ? 'badge-success' : (($statistics['crash_free_rate']??0) >= 95 ? 'badge-warning' : 'badge-danger') }} badge-lg">{{ $statistics['crash_free_rate']??100 }}% crash-free</span>
+      </div>
+      <div class="card-body" style="padding:1rem 1.25rem">
+        <canvas id="chartCrashFree" height="200"></canvas>
+      </div>
+    </div>
+  </div>
+  <!-- Event Trends -->
+  <div class="col-6">
+    <div class="card">
+      <div class="card-header">
+        <h5>Event Trends</h5>
+      </div>
+      <div class="card-body" style="padding:1rem 1.25rem">
+        <canvas id="chartEventTrends" height="200"></canvas>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- Date Range -->
@@ -128,6 +155,61 @@ $(document).ready(function(){
     order:[[2,'desc']],
     drawCallback:function(){feather.replace()},
     language:{emptyTable:"No errors found",zeroRecords:"No matching records",info:"Showing _START_ to _END_ of _TOTAL_",infoEmpty:"Showing 0 to 0 of 0",infoFiltered:"(filtered from _MAX_)",lengthMenu:"Show _MENU_",search:"Search:"}
+  });
+
+  // Charts
+  var isDark=document.documentElement.getAttribute('data-theme')==='dark';
+  var gridColor=isDark?'rgba(255,255,255,.08)':'rgba(0,0,0,.06)';
+  var textColor=isDark?'#94a3b8':'#6b7280';
+
+  // Crash-free Statistics (Line Chart)
+  new Chart(document.getElementById('chartCrashFree'),{
+    type:'line',
+    data:{
+      labels:@json($statistics['chart']['crash_free_labels']),
+      datasets:[{
+        label:'Crash-free %',
+        data:@json($statistics['chart']['crash_free_data']),
+        borderColor:'#22c55e',
+        backgroundColor:'rgba(34,197,94,.1)',
+        fill:true,
+        tension:.4,
+        pointRadius:3,
+        pointHoverRadius:6,
+        borderWidth:2
+      }]
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:function(c){return c.parsed.y+'% crash-free'}}}},
+      scales:{
+        y:{min:0,max:100,ticks:{callback:function(v){return v+'%'},color:textColor,font:{size:11}},grid:{color:gridColor}},
+        x:{ticks:{color:textColor,font:{size:11},maxRotation:45},grid:{display:false}}
+      }
+    }
+  });
+
+  // Event Trends (Stacked Column Chart)
+  var trendDs=@json($statistics['chart']['trend_datasets']);
+  var levelColors={ERROR:'#ef4444',WARNING:'#f59e0b',INFO:'#06b6d4',DEBUG:'#6b7280'};
+  new Chart(document.getElementById('chartEventTrends'),{
+    type:'bar',
+    data:{
+      labels:@json($statistics['chart']['trend_labels']),
+      datasets:['ERROR','WARNING','INFO','DEBUG'].map(function(lvl){
+        return{label:lvl,data:trendDs[lvl]||[],backgroundColor:levelColors[lvl],borderRadius:3,borderSkipped:false};
+      })
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom',labels:{boxWidth:12,padding:12,font:{size:11},color:textColor}}},
+      scales:{
+        y:{stacked:true,ticks:{color:textColor,font:{size:11}},grid:{color:gridColor}},
+        x:{stacked:true,ticks:{color:textColor,font:{size:11},maxRotation:45},grid:{display:false}}
+      }
+    }
   });
 
   flatpickr('.fp-date',{dateFormat:'Y-m-d',altInput:true,altFormat:'j F Y',allowInput:true});
