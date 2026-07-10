@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use InvalidArgumentException;
 
 class LogViewerService
 {
@@ -18,17 +19,30 @@ class LogViewerService
     }
 
     /**
-     * Sanitize path — prevent path traversal.
-     * Returns absolute path only within logPath directory.
+     * Validate and resolve filename to safe absolute path within logPath.
+     * Throws InvalidArgumentException on directory traversal attempts.
      */
     protected function safePath(string $filename): string
     {
         $filename = basename($filename);
+
+        if ($filename === '' || $filename === '.' || $filename === '..') {
+            throw new InvalidArgumentException("Invalid log filename: '{$filename}'.");
+        }
+
         $filePath = realpath($this->logPath . DIRECTORY_SEPARATOR . $filename);
         $logPathReal = realpath($this->logPath);
 
-        if ($filePath === false || $logPathReal === false || strpos($filePath, $logPathReal) !== 0) {
-            return $this->logPath . DIRECTORY_SEPARATOR . 'laravel.log';
+        if ($filePath === false || $logPathReal === false) {
+            throw new InvalidArgumentException(
+                "Log path does not exist: '{$this->logPath}'."
+            );
+        }
+
+        if (strpos($filePath, $logPathReal . DIRECTORY_SEPARATOR) !== 0 && $filePath !== $logPathReal) {
+            throw new InvalidArgumentException(
+                "Directory traversal detected: '{$filename}' resolves outside log directory."
+            );
         }
 
         return $filePath;
@@ -42,7 +56,7 @@ class LogViewerService
 
         $allowed = config('loglytics.allowed_extensions', ['log']);
         $files = File::files($this->logPath);
-        
+
         return collect($files)
             ->filter(fn($file) => in_array(pathinfo($file, PATHINFO_EXTENSION), $allowed))
             ->map(function ($file) {
@@ -58,18 +72,12 @@ class LogViewerService
             ->values();
     }
 
-    /**
-     * Build cache key for parsed log results.
-     */
     protected function cacheKey(string $filename, ?string $startDate, ?string $endDate, ?string $level): string
     {
         $prefix = config('loglytics.cache.prefix', 'loglytics');
         return "{$prefix}:parsed:{$filename}:{$startDate}:{$endDate}:{$level}";
     }
 
-    /**
-     * Parse log file with optional caching.
-     */
     public function parseLogFile(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null, ?string $level = null): array
     {
         $cacheEnabled = config('loglytics.cache.enabled', true);
@@ -83,13 +91,10 @@ class LogViewerService
         return $this->doParseLogFile($filename, $startDate, $endDate, $level);
     }
 
-    /**
-     * Core parsing logic.
-     */
     protected function doParseLogFile(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null, ?string $level = null): array
     {
         $filePath = $this->safePath($filename ?? 'laravel.log');
-        
+
         if (!File::exists($filePath)) {
             return [
                 'errors' => collect(),
@@ -101,13 +106,11 @@ class LogViewerService
 
         $fileSize = filesize($filePath);
         $maxFileSize = config('loglytics.max_file_size', 20971520);
-        
+
         if ($fileSize > $maxFileSize) {
             $entries = $this->extractLogEntriesSampled($filePath, $fileSize);
         } else {
-            $content = File::get($filePath);
-            $entries = $this->extractLogEntries($content);
-            unset($content);
+            $entries = $this->extractLogEntriesStream($filePath);
         }
 
         if ($startDate || $endDate) {
@@ -128,9 +131,9 @@ class LogViewerService
             $entry['bug_notes'] = $bugStatus ? $bugStatus->notes : null;
             return $entry;
         });
-        
+
         $grouped = $entries->groupBy('exception_type');
-        
+
         $summary = $grouped->map(function ($items, $exceptionType) {
             $latestEntry = $items->sortByDesc('datetime')->first();
             $solvedCount = $items->where('bug_status', 'solved')->count();
@@ -150,7 +153,7 @@ class LogViewerService
                 'open_count' => $openCount,
             ];
         })->sortByDesc('count')->values();
-        
+
         return [
             'errors' => $grouped,
             'summary' => $summary,
@@ -160,8 +163,66 @@ class LogViewerService
     }
 
     /**
-     * Filter entries by log level.
+     * Stream-based log extraction — reads file line-by-line via fopen/fgets.
+     * Avoids loading entire file into memory.
      */
+    protected function extractLogEntriesStream(string $filePath): Collection
+    {
+        $entries = collect();
+        $handle = fopen($filePath, 'rb');
+
+        if (!$handle) {
+            return $entries;
+        }
+
+        $currentEntry = null;
+        $currentLines = [];
+        $entryCount = 0;
+        $maxEntries = config('loglytics.max_entries', 2000);
+        $startPattern = '/^\[(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2})\]\s+(\w+)\.(\w+):\s+(.*)$/';
+
+        try {
+            while (($line = fgets($handle)) !== false) {
+                $line = rtrim($line, "\r\n");
+
+                if (preg_match($startPattern, $line, $match)) {
+                    if ($currentEntry !== null && count($currentLines) > 0) {
+                        $entry = $this->processLogEntry($currentEntry, $currentLines);
+                        if ($entry !== null) {
+                            $entries->push($entry);
+                            $entryCount++;
+                            if ($entryCount >= $maxEntries) break;
+                        }
+                    }
+
+                    $currentEntry = [
+                        'datetime' => $match[1],
+                        'environment' => $match[2],
+                        'level' => $match[3],
+                        'first_message' => trim($match[4]),
+                        'raw_first_line' => $line,
+                    ];
+                    $currentLines = [$match[4]];
+                } elseif ($currentEntry !== null) {
+                    if (count($currentLines) < 60) {
+                        $currentLines[] = $line;
+                    }
+                }
+            }
+
+            if ($currentEntry !== null && $entryCount < $maxEntries && count($currentLines) > 0) {
+                $entry = $this->processLogEntry($currentEntry, $currentLines);
+                if ($entry !== null) {
+                    $entries->push($entry);
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $entries;
+    }
+
     protected function filterByLevel(Collection $entries, string $level): Collection
     {
         $levels = array_map('strtoupper', explode(',', $level));
@@ -195,7 +256,7 @@ class LogViewerService
         $allEntries = collect();
         $chunkSize = 5 * 1024 * 1024;
         $maxEntries = config('loglytics.max_entries', 2000);
-        
+
         $positions = [
             0,
             (int)($fileSize * 0.25),
@@ -203,18 +264,18 @@ class LogViewerService
             (int)($fileSize * 0.75),
             max(0, $fileSize - $chunkSize),
         ];
-        
+
         $entriesPerChunk = (int)ceil($maxEntries / count($positions));
-        
+
         foreach ($positions as $position) {
             $content = $this->readChunkAtPosition($filePath, $position, $chunkSize);
-            $entries = $this->extractLogEntries($content);
+            $entries = $this->extractLogEntriesFromChunk($content);
             $sampled = $entries->take($entriesPerChunk);
             $allEntries = $allEntries->merge($sampled);
             unset($content, $entries, $sampled);
             if ($allEntries->count() >= $maxEntries) break;
         }
-        
+
         return $allEntries->unique('hash')->values();
     }
 
@@ -222,31 +283,81 @@ class LogViewerService
     {
         $handle = fopen($filePath, 'rb');
         if (!$handle) return '';
-        
+
         fseek($handle, $position);
         $content = fread($handle, $chunkSize);
         fclose($handle);
-        
+
         if ($position > 0) {
             $firstNewEntry = strpos($content, "\n[");
             if ($firstNewEntry !== false) {
                 $content = substr($content, $firstNewEntry + 1);
             }
         }
-        
+
         return $content;
+    }
+
+    /**
+     * Parse log entries from a raw string chunk (used by sampling for large files).
+     */
+    protected function extractLogEntriesFromChunk(string $content): Collection
+    {
+        $entries = collect();
+        $lines = explode("\n", $content);
+        $currentEntry = null;
+        $currentLines = [];
+        $entryCount = 0;
+        $maxEntries = config('loglytics.max_entries', 2000);
+        $startPattern = '/^\[(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2})\]\s+(\w+)\.(\w+):\s+(.*)$/';
+
+        foreach ($lines as $line) {
+            if (preg_match($startPattern, $line, $match)) {
+                if ($currentEntry !== null && count($currentLines) > 0) {
+                    $entry = $this->processLogEntry($currentEntry, $currentLines);
+                    if ($entry !== null) {
+                        $entries->push($entry);
+                        $entryCount++;
+                        if ($entryCount >= $maxEntries) break;
+                    }
+                }
+
+                $currentEntry = [
+                    'datetime' => $match[1],
+                    'environment' => $match[2],
+                    'level' => $match[3],
+                    'first_message' => trim($match[4]),
+                    'raw_first_line' => $line,
+                ];
+                $currentLines = [$match[4]];
+            } elseif ($currentEntry !== null) {
+                if (count($currentLines) < 60) {
+                    $currentLines[] = $line;
+                }
+            }
+        }
+
+        if ($currentEntry !== null && $entryCount < $maxEntries && count($currentLines) > 0) {
+            $entry = $this->processLogEntry($currentEntry, $currentLines);
+            if ($entry !== null) {
+                $entries->push($entry);
+            }
+        }
+
+        unset($lines, $currentLines, $currentEntry);
+        return $entries;
     }
 
     public function getErrorsByType(string $filename, string $exceptionType, int $limit = 100, ?string $startDate = null, ?string $endDate = null): Collection
     {
         $parsed = $this->parseLogFile($filename, $startDate, $endDate);
         $normalizedSearch = $this->normalizeBackslashes($exceptionType);
-        
+
         $result = $parsed['errors']->get($exceptionType, null);
         if ($result === null) {
             $result = $parsed['errors']->get($normalizedSearch, null);
         }
-        
+
         if ($result === null) {
             foreach ($parsed['errors'] as $key => $items) {
                 if ($this->normalizeBackslashes($key) === $normalizedSearch) {
@@ -255,7 +366,7 @@ class LogViewerService
                 }
             }
         }
-        
+
         $collection = $result ?? collect();
         return $collection->sortByDesc('datetime')->take($limit)->values();
     }
@@ -270,62 +381,14 @@ class LogViewerService
         return null;
     }
 
-    protected function extractLogEntries(string $content): Collection
-    {
-        $entries = collect();
-        $lines = explode("\n", $content);
-        $currentEntry = null;
-        $currentLines = [];
-        $entryCount = 0;
-        $maxEntries = config('loglytics.max_entries', 2000);
-        
-        $startPattern = '/^\[(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2})\]\s+(\w+)\.(\w+):\s+(.*)$/';
-        
-        foreach ($lines as $line) {
-            if (preg_match($startPattern, $line, $match)) {
-                if ($currentEntry !== null && count($currentLines) > 0) {
-                    $entry = $this->processLogEntry($currentEntry, $currentLines);
-                    if ($entry !== null) {
-                        $entries->push($entry);
-                        $entryCount++;
-                        if ($entryCount >= $maxEntries) break;
-                    }
-                }
-                
-                $currentEntry = [
-                    'datetime' => $match[1],
-                    'environment' => $match[2],
-                    'level' => $match[3],
-                    'first_message' => trim($match[4]),
-                    'raw_first_line' => $line,
-                ];
-                $currentLines = [$match[4]];
-            } else if ($currentEntry !== null) {
-                if (count($currentLines) < 60) {
-                    $currentLines[] = $line;
-                }
-            }
-        }
-        
-        if ($currentEntry !== null && $entryCount < $maxEntries && count($currentLines) > 0) {
-            $entry = $this->processLogEntry($currentEntry, $currentLines);
-            if ($entry !== null) {
-                $entries->push($entry);
-            }
-        }
-        
-        unset($lines, $currentLines, $currentEntry);
-        return $entries;
-    }
-
     protected function processLogEntry(array $currentEntry, array $currentLines): ?array
     {
         $messageBlock = implode("\n", $currentLines);
         $parsed = $this->parseExceptionMessage($messageBlock);
-        
+
         $message = $parsed['message'] ?: $currentEntry['first_message'];
         $exceptionType = $parsed['exception_type'];
-        
+
         if ($exceptionType === 'Unknown' && !empty($currentEntry['first_message'])) {
             if (!empty($parsed['exception_class'])) {
                 $exceptionType = $parsed['exception_class'];
@@ -341,7 +404,7 @@ class LogViewerService
         if ($userId) {
             $userName = $this->resolveUserName($userId);
         }
-        
+
         return [
             'datetime' => $currentEntry['datetime'],
             'datetime_carbon' => Carbon::parse($currentEntry['datetime']),
@@ -378,7 +441,7 @@ class LogViewerService
             'line' => null,
             'stacktrace' => [],
         ];
-        
+
         if (preg_match('/^(.+?)(?:\s*\{"(?:exception|error_code)"|$)/s', $messageBlock, $msgMatch)) {
             $result['message'] = trim($msgMatch[1]);
         }
@@ -415,14 +478,14 @@ class LogViewerService
                 $result['error_code'] = $errCodeMatch[1];
             }
         }
-        
+
         $exceptionPattern = '/\[object\]\s*\(([A-Za-z0-9_\\\\]+)\s*\(code:\s*(\d+)\)/';
         if (preg_match($exceptionPattern, $messageBlock, $exMatch)) {
             $exceptionType = $this->normalizeBackslashes(trim($exMatch[1]));
             $result['exception_type'] = $exceptionType;
             $result['exception_code'] = $exMatch[2];
         }
-        
+
         if (empty($result['file'])) {
             $filePattern = '/at\s+([A-Za-z0-9_:\\\\\/\-\.]+):(\d+)\)/';
             if (preg_match($filePattern, $messageBlock, $fileMatch)) {
@@ -430,7 +493,7 @@ class LogViewerService
                 $result['line'] = (int)$fileMatch[2];
             }
         }
-        
+
         $stacktracePattern = '/#(\d+)\s+([^\n]+)/';
         if (preg_match_all($stacktracePattern, $messageBlock, $stackMatches, PREG_SET_ORDER)) {
             $maxStackFrames = min(count($stackMatches), 20);
@@ -441,7 +504,7 @@ class LogViewerService
                 ];
             }
         }
-        
+
         return $result;
     }
 
@@ -460,10 +523,10 @@ class LogViewerService
             $datetime = $item['datetime_carbon'] ?? null;
             return $datetime && $datetime->greaterThan($now->copy()->subDays(1));
         })->count();
-        
+
         $totalCount = $items->count();
         if ($totalCount <= 1) return 'stable';
-        
+
         $ratio = $recentCount / $totalCount;
         if ($ratio > 0.5) return 'increasing';
         elseif ($ratio > 0.2) return 'stable';
@@ -503,16 +566,16 @@ class LogViewerService
     public function archiveLogFile(): array
     {
         $filePath = $this->safePath('laravel.log');
-        
+
         if (File::exists($filePath)) {
             $newFilename = 'loglytics-' . date('dmY') . '.log';
             $newFilePath = $this->logPath . DIRECTORY_SEPARATOR . $newFilename;
-            
+
             if (File::exists($newFilePath)) {
                 $newFilename = 'loglytics-' . date('dmY-His') . '.log';
                 $newFilePath = $this->logPath . DIRECTORY_SEPARATOR . $newFilename;
             }
-            
+
             if (File::move($filePath, $newFilePath)) {
                 File::put($filePath, '');
                 $this->clearCache();
@@ -522,7 +585,7 @@ class LogViewerService
                 ];
             }
         }
-        
+
         return [
             'success' => false,
             'message' => 'Failed to archive log file.',
@@ -548,12 +611,11 @@ class LogViewerService
         $solvedCount = $errors->where('bug_status', 'solved')->count();
         $openCount = $errors->where('bug_status', 'open')->count();
 
-        // Event trends: group by date + level
         $eventsByDate = $errors->groupBy(function ($item) {
             $dt = $item['datetime_carbon'] ?? null;
             return $dt ? $dt->format('Y-m-d') : 'unknown';
         });
-        
+
         $trendLabels = $eventsByDate->keys()->sort()->values();
         $levels = ['ERROR', 'WARNING', 'INFO', 'DEBUG'];
         $trendDatasets = [];
@@ -563,18 +625,15 @@ class LogViewerService
             })->values();
         }
 
-        // Crash-free: % of days with 0 errors out of total days in range
         $totalDays = $trendLabels->count();
         $daysWithErrors = $eventsByDate->filter(function ($items) {
             return $items->count() > 0;
         })->count();
         $crashFreeRate = $totalDays > 0 ? round((($totalDays - $daysWithErrors) / $totalDays) * 100, 1) : 100;
-        
-        // Daily crash-free percentages for line chart
+
         $crashFreeLabels = $trendLabels;
         $crashFreeData = $trendLabels->map(function ($date) use ($eventsByDate) {
             $count = $eventsByDate->get($date, collect())->count();
-            // Simulated: if 0 errors, 100% crash-free; otherwise inversely proportional
             return $count === 0 ? 100 : max(0, 100 - min(100, $count * 2));
         })->values();
 
@@ -615,14 +674,11 @@ class LogViewerService
                 'notes' => $notes,
             ]
         );
-        
+
         $this->clearCache();
         return $bugStatus;
     }
 
-    /**
-     * Clear all loglytics cache.
-     */
     protected function clearCache(): void
     {
         if (config('loglytics.cache.enabled', true)) {
