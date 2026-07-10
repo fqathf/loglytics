@@ -207,16 +207,32 @@ pre{background:var(--code-bg);padding:1rem;border-radius:6px;font-family:var(--m
 .dropdown-item .small{display:block;font-size:.75rem;color:var(--muted)}
 .dropdown-item.active .small{color:rgba(255,255,255,.8)}
 
-/* Pagination (DataTables) */
-.dataTables_wrapper .dataTables_paginate{padding-top:1rem;text-align:right}
-.dataTables_wrapper .dataTables_paginate .paginate_button{display:inline-block;padding:.35rem .7rem;margin:0 2px;border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font-size:.85rem}
+/* DataTables */
+.dataTables_wrapper{padding-top:.5rem}
+.dataTables_wrapper .dataTables_length{float:left;display:flex;align-items:center;gap:.5rem}
+.dataTables_wrapper .dataTables_length label{font-size:.85rem;color:var(--muted);margin:0}
+.dataTables_wrapper .dataTables_length select{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.3rem .5rem;border-radius:4px;font-size:.85rem}
+.dataTables_wrapper .dataTables_filter{float:right;display:flex;align-items:center;gap:.5rem}
+.dataTables_wrapper .dataTables_filter label{font-size:.85rem;color:var(--muted);margin:0}
+.dataTables_wrapper .dataTables_filter input{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.35rem .7rem;border-radius:6px;font-size:.85rem;width:200px}
+.dataTables_wrapper .dataTables_filter input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px rgba(67,97,238,.15)}
+.dataTables_wrapper::after{content:"";display:table;clear:both}
+
+/* Sort indicators */
+table.dataTable thead th{cursor:pointer;user-select:none;position:relative;padding-right:1.5rem!important}
+table.dataTable thead th.sorting::after{content:"";position:absolute;right:.6rem;top:50%;transform:translateY(-50%);border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--border);opacity:.4}
+table.dataTable thead th.sorting_asc::after{content:"";position:absolute;right:.6rem;top:50%;transform:translateY(-60%);border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:5px solid var(--primary);border-top:none;opacity:1}
+table.dataTable thead th.sorting_desc::after{content:"";position:absolute;right:.6rem;top:50%;transform:translateY(-40%);border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--primary);border-bottom:none;opacity:1}
+table.dataTable thead th:hover{background:var(--table-stripe)}
+table.dataTable thead th.sorting:hover::after{opacity:.7}
+
+/* Pagination */
+.dataTables_wrapper .dataTables_paginate{padding-top:1rem;text-align:right;display:flex;justify-content:flex-end;gap:2px;flex-wrap:wrap}
+.dataTables_wrapper .dataTables_paginate .paginate_button{display:inline-flex;align-items:center;padding:.35rem .7rem;border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font-size:.85rem;transition:all .15s}
 .dataTables_wrapper .dataTables_paginate .paginate_button:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
 .dataTables_wrapper .dataTables_paginate .paginate_button.current{background:var(--primary);color:#fff;border-color:var(--primary)}
-.dataTables_wrapper .dataTables_paginate .paginate_button.disabled{opacity:.4;cursor:default}
-.dataTables_wrapper .dataTables_info{color:var(--muted);font-size:.85rem;padding-top:.75rem}
-.dataTables_wrapper .dataTables_length{padding-top:.5rem}
-.dataTables_wrapper .dataTables_length select{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.3rem .5rem;border-radius:4px}
-.dataTables_wrapper .dataTables_filter input{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.35rem .7rem;border-radius:6px;margin-left:.5rem}
+.dataTables_wrapper .dataTables_paginate .paginate_button.disabled{opacity:.35;cursor:default;pointer-events:none}
+.dataTables_wrapper .dataTables_info{color:var(--muted);font-size:.85rem;padding-top:.75rem;clear:both}
 table.dataTable th,table.dataTable td{vertical-align:middle}
 
 /* Responsive */
@@ -227,6 +243,9 @@ table.dataTable th,table.dataTable td{vertical-align:middle}
   .d-flex{flex-direction:column;gap:.5rem}
   .navbar{padding:.75rem 1rem}
   .modal{width:95%;max-height:90vh}
+  .dataTables_wrapper .dataTables_filter{float:none;margin-top:.5rem}
+  .dataTables_wrapper .dataTables_filter input{width:100%}
+  .dataTables_wrapper .dataTables_length{float:none;margin-bottom:.5rem}
 }
 
 /* Theme toggle */
