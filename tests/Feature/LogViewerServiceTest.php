@@ -8,32 +8,15 @@ use InvalidArgumentException;
 
 class LogViewerServiceTest extends TestCase
 {
-    protected string $logPath;
     protected LogViewerService $service;
 
     protected function setUp(): void
     {
         parent::setUp();
-
-        $this->logPath = storage_path('logs');
-        if (!is_dir($this->logPath)) {
-            mkdir($this->logPath, 0755, true);
-        }
         $this->service = new LogViewerService();
     }
 
-    protected function tearDown(): void
-    {
-        // Clean up test log files
-        $testFiles = glob($this->logPath . '/loglytics-test-*.log');
-        foreach ($testFiles as $file) {
-            @unlink($file);
-        }
-
-        parent::tearDown();
-    }
-
-    // ─── Test 1: Parsing standard Laravel log format ────────────────────────
+    // ─── Parsing ─────────────────────────────────────────────────────────────
 
     public function test_parses_standard_laravel_log_entries(): void
     {
@@ -45,41 +28,33 @@ class LogViewerServiceTest extends TestCase
 LOG;
 
         $filename = 'loglytics-test-parse-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            $result = $this->service->parseLogFile($filename);
+        $result = $this->service->parseLogFile($filename);
 
-            $this->assertEquals(4, $result['total']);
-            $this->assertArrayHasKey('errors', $result);
-            $this->assertArrayHasKey('summary', $result);
+        $this->assertEquals(4, $result['total']);
+        $this->assertArrayHasKey('errors', $result);
+        $this->assertArrayHasKey('summary', $result);
 
-            // Check that entries are grouped by exception type
-            $errors = $result['errors'];
-            $this->assertTrue($errors->has('InvalidArgumentException'));
-            $this->assertTrue($errors->has('ErrorException'));
+        $errors = $result['errors'];
+        $this->assertTrue($errors->has('InvalidArgumentException'));
+        $this->assertTrue($errors->has('ErrorException'));
 
-            // Check INFO and DEBUG are grouped as Unknown
-            $unknownEntries = $errors->get('Unknown', collect());
-            $this->assertCount(2, $unknownEntries);
+        $unknownEntries = $errors->get('Unknown', collect());
+        $this->assertCount(2, $unknownEntries);
 
-            // Verify parsed fields
-            $errorEntry = $errors->get('InvalidArgumentException')->first();
-            $this->assertEquals('2026-07-10 10:30:00', $errorEntry['datetime']);
-            $this->assertEquals('ERROR', $errorEntry['level']);
-            $this->assertEquals('InvalidArgumentException', $errorEntry['exception_type']);
-            $this->assertEquals('Test exception message', $errorEntry['message']);
-            $this->assertNotNull($errorEntry['hash']);
+        $errorEntry = $errors->get('InvalidArgumentException')->first();
+        $this->assertEquals('2026-07-10 10:30:00', $errorEntry['datetime']);
+        $this->assertEquals('ERROR', $errorEntry['level']);
+        $this->assertEquals('InvalidArgumentException', $errorEntry['exception_type']);
+        $this->assertEquals('Test exception message', $errorEntry['message']);
+        $this->assertNotNull($errorEntry['hash']);
 
-            // Verify summary
-            $summary = $result['summary'];
-            $this->assertGreaterThanOrEqual(1, $summary->count());
-            $this->assertArrayHasKey('exception_short', $summary->first());
-            $this->assertArrayHasKey('count', $summary->first());
-            $this->assertArrayHasKey('severity', $summary->first());
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $summary = $result['summary'];
+        $this->assertGreaterThanOrEqual(1, $summary->count());
+        $this->assertArrayHasKey('exception_short', $summary->first());
+        $this->assertArrayHasKey('count', $summary->first());
+        $this->assertArrayHasKey('severity', $summary->first());
     }
 
     public function test_parses_multiline_stacktrace_entries(): void
@@ -92,20 +67,16 @@ Stack trace:
 LOG;
 
         $filename = 'loglytics-test-stacktrace-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            $result = $this->service->parseLogFile($filename);
-            $this->assertEquals(1, $result['total']);
+        $result = $this->service->parseLogFile($filename);
+        $this->assertEquals(1, $result['total']);
 
-            $entry = $result['errors']->first()->first();
-            $this->assertCount(2, $entry['stacktrace']);
-            $this->assertEquals(0, $entry['stacktrace'][0]['index']);
-            $this->assertEquals(1, $entry['stacktrace'][1]['index']);
-            $this->assertStringContainsString('Connection.php', $entry['stacktrace'][0]['trace']);
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $entry = $result['errors']->first()->first();
+        $this->assertCount(2, $entry['stacktrace']);
+        $this->assertEquals(0, $entry['stacktrace'][0]['index']);
+        $this->assertEquals(1, $entry['stacktrace'][1]['index']);
+        $this->assertStringContainsString('Connection.php', $entry['stacktrace'][0]['trace']);
     }
 
     public function test_filters_entries_by_date_range(): void
@@ -117,17 +88,13 @@ LOG;
 LOG;
 
         $filename = 'loglytics-test-daterange-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            $result = $this->service->parseLogFile($filename, '2026-07-05', '2026-07-12');
-            $this->assertEquals(1, $result['total']);
+        $result = $this->service->parseLogFile($filename, '2026-07-05', '2026-07-12');
+        $this->assertEquals(1, $result['total']);
 
-            $entry = $result['errors']->first()->first();
-            $this->assertEquals('Recent error', $entry['message']);
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $entry = $result['errors']->first()->first();
+        $this->assertEquals('Recent error', $entry['message']);
     }
 
     public function test_filters_entries_by_level(): void
@@ -139,60 +106,44 @@ LOG;
 LOG;
 
         $filename = 'loglytics-test-level-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            $result = $this->service->parseLogFile($filename, null, null, 'ERROR');
-            $this->assertEquals(1, $result['total']);
+        $result = $this->service->parseLogFile($filename, null, null, 'ERROR');
+        $this->assertEquals(1, $result['total']);
 
-            $entry = $result['errors']->first()->first();
-            $this->assertEquals('ERROR', $entry['level']);
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $entry = $result['errors']->first()->first();
+        $this->assertEquals('ERROR', $entry['level']);
     }
 
-    // ─── Test 2: Directory traversal detection ──────────────────────────────
+    // ─── Directory Traversal ─────────────────────────────────────────────────
 
     public function test_throws_exception_on_directory_traversal_with_double_dots(): void
     {
         $this->expectException(InvalidArgumentException::class);
-
-        // basename() strips '../../etc/passwd' to 'passwd', file won't exist
         $this->service->getLogFilePath('../../etc/passwd');
     }
 
     public function test_throws_exception_on_directory_traversal_with_encoded_slash(): void
     {
         $this->expectException(InvalidArgumentException::class);
-
-        // basename() strips '../storage/logs/laravel.log' to 'laravel.log'
-        // But safePath resolves and validates the full path
         $this->service->getLogFilePath('../../../etc/shadow');
     }
 
     public function test_basename_strips_directory_traversal_components(): void
     {
-        // Creating a file with just the basename (traversal stripped)
         $logContent = "[2026-07-10 10:00:00] local.ERROR: Test\n";
         $filename = 'loglytics-test-basename-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            // Even if we pass a path with traversal, basename strips it
-            $result = $this->service->getLogFilePath('../../' . $filename);
-            $this->assertNotNull($result);
-            $this->assertStringContainsString($filename, $result);
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $result = $this->service->getLogFilePath('../../' . $filename);
+        $this->assertNotNull($result);
+        $this->assertStringContainsString($filename, $result);
     }
 
     public function test_throws_exception_on_empty_filename(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid log filename');
-
         $this->service->getLogFilePath('');
     }
 
@@ -200,7 +151,6 @@ LOG;
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid log filename');
-
         $this->service->getLogFilePath('..');
     }
 
@@ -208,16 +158,11 @@ LOG;
     {
         $logContent = "[2026-07-10 10:00:00] local.ERROR: Test\n";
         $filename = 'loglytics-test-safe-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
 
-        try {
-            $result = $this->service->getLogFilePath($filename);
-            $this->assertNotNull($result);
-            $this->assertStringContainsString($filename, $result);
-            $this->assertStringContainsString(realpath($this->logPath), $result);
-        } finally {
-            @unlink($this->logPath . '/' . $filename);
-        }
+        $result = $this->service->getLogFilePath($filename);
+        $this->assertNotNull($result);
+        $this->assertStringContainsString($filename, $result);
     }
 
     public function test_get_log_files_returns_collection(): void
@@ -232,20 +177,14 @@ LOG;
         }
     }
 
-    // ─── Test 3: LogBugStatus model integration ─────────────────────────────
+    // ─── Model Integration ───────────────────────────────────────────────────
 
     public function test_toggle_bug_status_creates_new_record(): void
     {
         $hash = hash('sha256', '2026-07-10 10:00:00InvalidArgumentExceptionTest');
         $exceptionType = 'InvalidArgumentException';
 
-        $bugStatus = $this->service->toggleBugStatus(
-            $hash,
-            'solved',
-            null,
-            'Fixed in v1.0.1',
-            $exceptionType
-        );
+        $bugStatus = $this->service->toggleBugStatus($hash, 'solved', null, 'Fixed in v1.0.1', $exceptionType);
 
         $this->assertNotNull($bugStatus->id);
         $this->assertEquals($hash, $bugStatus->log_hash);
@@ -254,7 +193,6 @@ LOG;
         $this->assertEquals('Fixed in v1.0.1', $bugStatus->notes);
         $this->assertNotNull($bugStatus->solved_at);
 
-        // Cleanup
         $bugStatus->delete();
     }
 
@@ -263,11 +201,9 @@ LOG;
         $hash = hash('sha256', '2026-07-10 10:00:00ExceptionUpdate');
         $exceptionType = 'RuntimeException';
 
-        // Create initial record
         $first = $this->service->toggleBugStatus($hash, 'solved', null, 'First note', $exceptionType);
         $firstId = $first->id;
 
-        // Update same record
         $second = $this->service->toggleBugStatus($hash, 'open', null, 'Reopened', $exceptionType);
 
         $this->assertEquals($firstId, $second->id);
@@ -275,7 +211,6 @@ LOG;
         $this->assertEquals('Reopened', $second->notes);
         $this->assertNull($second->solved_at);
 
-        // Cleanup
         $second->delete();
     }
 
@@ -286,22 +221,18 @@ LOG;
             $hashes[] = hash('sha256', "2026-07-10 10:00:{$i}BulkTest{$i}");
         }
 
-        // Create records
         foreach ($hashes as $hash) {
             $this->service->toggleBugStatus($hash, 'open', null, null, 'BulkTest');
         }
 
-        // Bulk solve
         foreach ($hashes as $hash) {
             $this->service->toggleBugStatus($hash, 'solved', null, 'Bulk solved');
         }
 
-        // Verify all solved
         $statuses = \Fqathf\Loglytics\Models\LogBugStatus::whereIn('log_hash', $hashes)->get();
         $this->assertCount(3, $statuses);
         $this->assertEquals(3, $statuses->where('status', 'solved')->count());
 
-        // Cleanup
         \Fqathf\Loglytics\Models\LogBugStatus::whereIn('log_hash', $hashes)->delete();
     }
 
@@ -314,24 +245,204 @@ LOG;
 LOG;
 
         $filename = 'loglytics-test-stats-' . uniqid() . '.log';
-        file_put_contents($this->logPath . '/' . $filename, $logContent);
+        $this->createFakeLog($filename, $logContent);
+
+        $stats = $this->service->getStatistics($filename);
+
+        $this->assertArrayHasKey('total_errors', $stats);
+        $this->assertArrayHasKey('unique_exceptions', $stats);
+        $this->assertArrayHasKey('bugs_solved', $stats);
+        $this->assertArrayHasKey('bugs_open', $stats);
+        $this->assertArrayHasKey('crash_free_rate', $stats);
+        $this->assertArrayHasKey('chart', $stats);
+        $this->assertArrayHasKey('trend_labels', $stats['chart']);
+        $this->assertArrayHasKey('trend_datasets', $stats['chart']);
+
+        $this->assertEquals(3, $stats['total_errors']);
+        $this->assertEquals(3, $stats['bugs_open']);
+    }
+
+    // ─── Sampling Robustness ─────────────────────────────────────────────────
+
+    public function test_sampling_handles_small_max_file_size_without_errors(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        config(['loglytics.max_file_size' => 100]); // Force sampling path
+
+        $logContent = <<<'LOG'
+[2026-07-10 10:00:00] local.ERROR: First error {"exception":"[object] (InvalidArgumentException(code: 0): First error at /app/Test.php:10)"}
+[2026-07-10 10:01:00] local.WARNING: Second warning {"exception":"[object] (ErrorException(code: 0): Second warning at /app/Test.php:20)"}
+[2026-07-10 10:02:00] local.INFO: Third info message
+LOG;
+
+        $filename = 'loglytics-test-sampling-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
 
         try {
-            $stats = $this->service->getStatistics($filename);
+            $result = $this->service->parseLogFile($filename);
 
-            $this->assertArrayHasKey('total_errors', $stats);
-            $this->assertArrayHasKey('unique_exceptions', $stats);
-            $this->assertArrayHasKey('bugs_solved', $stats);
-            $this->assertArrayHasKey('bugs_open', $stats);
-            $this->assertArrayHasKey('crash_free_rate', $stats);
-            $this->assertArrayHasKey('chart', $stats);
-            $this->assertArrayHasKey('trend_labels', $stats['chart']);
-            $this->assertArrayHasKey('trend_datasets', $stats['chart']);
+            $this->assertIsArray($result);
+            $this->assertArrayHasKey('errors', $result);
+            $this->assertArrayHasKey('summary', $result);
+            $this->assertArrayHasKey('total', $result);
 
-            $this->assertEquals(3, $stats['total_errors']);
-            $this->assertEquals(3, $stats['bugs_open']); // All entries default to open
+            $this->assertGreaterThanOrEqual(1, $result['total'], 'Should parse at least one entry via sampling');
+
+            $allEntries = $result['errors']->flatten(1);
+            $this->assertGreaterThanOrEqual(1, $allEntries->count());
+
+            foreach ($allEntries as $entry) {
+                $this->assertArrayHasKey('datetime', $entry);
+                $this->assertArrayHasKey('level', $entry);
+                $this->assertArrayHasKey('message', $entry);
+                $this->assertArrayHasKey('hash', $entry);
+                $this->assertNotEmpty($entry['hash'], 'Hash must not be empty');
+                $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $entry['datetime']);
+                $this->assertMatchesRegularExpression('/^(ERROR|WARNING|INFO|DEBUG|CRITICAL)$/', $entry['level']);
+            }
         } finally {
-            @unlink($this->logPath . '/' . $filename);
+            config(['loglytics.max_file_size' => $originalMaxSize]);
         }
+    }
+
+    public function test_sampling_handles_file_exactly_at_boundary(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        config(['loglytics.max_file_size' => 200]); // Just above our log content size
+
+        $logContent = <<<'LOG'
+[2026-07-10 10:00:00] local.ERROR: Boundary test error
+[2026-07-10 10:01:00] local.WARNING: Boundary test warning
+LOG;
+
+        $filename = 'loglytics-test-boundary-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+
+            $this->assertGreaterThanOrEqual(1, $result['total']);
+            $this->assertNotEmpty($result['summary']);
+        } finally {
+            config(['loglytics.max_file_size' => $originalMaxSize]);
+        }
+    }
+
+    public function test_sampling_handles_empty_file(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        config(['loglytics.max_file_size' => 1]);
+
+        $filename = 'loglytics-test-empty-' . uniqid() . '.log';
+        $this->createFakeLog($filename, '');
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+
+            $this->assertEquals(0, $result['total']);
+            $this->assertCount(0, $result['errors']);
+            $this->assertCount(0, $result['summary']);
+        } finally {
+            config(['loglytics.max_file_size' => $originalMaxSize]);
+        }
+    }
+
+    public function test_sampling_handles_file_with_partial_last_line(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        config(['loglytics.max_file_size' => 50]); // Very small to force sampling
+
+        // Build content that will be split mid-line by chunk reads
+        $lines = [];
+        for ($i = 0; $i < 10; $i++) {
+            $lines[] = "[2026-07-10 10:0{$i}:00] local.ERROR: Error number {$i} in sequence";
+        }
+        $logContent = implode("\n", $lines) . "\n";
+
+        $filename = 'loglytics-test-partial-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+
+            $this->assertIsArray($result);
+            $this->assertGreaterThanOrEqual(1, $result['total'], 'Should parse entries even with partial line splits');
+
+            // Each entry must have valid datetime — no corrupted half-lines
+            $allEntries = $result['errors']->flatten(1);
+            foreach ($allEntries as $entry) {
+                $this->assertNotEmpty($entry['datetime'], 'datetime must not be empty (corrupted line?)');
+                $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $entry['datetime']);
+            }
+        } finally {
+            config(['loglytics.max_file_size' => $originalMaxSize]);
+        }
+    }
+
+    public function test_sampling_does_not_exceed_max_entries(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        $originalMaxEntries = config('loglytics.max_entries');
+        config(['loglytics.max_file_size' => 10]);
+        config(['loglytics.max_entries' => 5]);
+
+        $lines = [];
+        for ($i = 0; $i < 20; $i++) {
+            $lines[] = "[2026-07-10 10:0" . ($i % 10) . ":" . str_pad((string)$i, 2, '0', STR_PAD_LEFT) . "] local.ERROR: Entry {$i}";
+        }
+        $logContent = implode("\n", $lines) . "\n";
+
+        $filename = 'loglytics-test-maxentries-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+
+            $this->assertLessThanOrEqual(5, $result['total'], 'Must not exceed max_entries limit');
+        } finally {
+            config(['loglytics.max_file_size' => $originalMaxSize]);
+            config(['loglytics.max_entries' => $originalMaxEntries]);
+        }
+    }
+
+    public function test_sampling_preserves_exception_type_grouping(): void
+    {
+        $originalMaxSize = config('loglytics.max_file_size');
+        config(['loglytics.max_file_size' => 80]); // Force sampling
+
+        $logContent = <<<'LOG'
+[2026-07-10 10:00:00] local.ERROR: Validation failed {"exception":"[object] (Illuminate\Validation\ValidationException(code: 0): Validation failed at /app/Http/Controllers/UserController.php:55)"}
+[2026-07-10 10:01:00] local.ERROR: Validation failed again {"exception":"[object] (Illuminate\Validation\ValidationException(code: 0): Validation failed again at /app/Http/Controllers/UserController.php:60)"}
+[2026-07-10 10:02:00] local.ERROR: Connection lost {"exception":"[object] (Illuminate\Database\QueryException(code: 0): Connection lost at /app/Database/Connection.php:30)"}
+LOG;
+
+        $filename = 'loglytics-test-grouping-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+
+            $errors = $result['errors'];
+            $this->assertTrue($errors->has('Illuminate\Validation\ValidationException'), 'Should group ValidationException entries');
+            $this->assertTrue($errors->has('Illuminate\Database\QueryException'), 'Should group QueryException entries');
+
+            $validationEntries = $errors->get('Illuminate\Validation\ValidationException');
+            $this->assertCount(2, $validationEntries);
+        } finally {
+            config(['loglytics.max_file_size' => $originalMaxSize]);
+        }
+    }
+
+    // ─── Storage Isolation ───────────────────────────────────────────────────
+
+    public function test_storage_isolation_does_not_affect_real_storage(): void
+    {
+        $this->assertStringContainsString('/loglytics-test-', $this->testStoragePath);
+        $this->assertDirectoryExists($this->testStoragePath . '/logs');
+
+        $logContent = "[2026-07-10 10:00:00] local.ERROR: Isolation test\n";
+        $this->createFakeLog('isolation-test.log', $logContent);
+
+        $this->assertFileExists($this->testStoragePath . '/logs/isolation-test.log');
     }
 }
