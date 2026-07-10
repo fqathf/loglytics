@@ -93,8 +93,10 @@
       </div>
       <div id="customRange" class="mt-2" style="display:{{ ($rangePreset??'')==='custom'?'block':'none' }}">
         <div class="d-flex align-center gap-1" style="flex-wrap:wrap">
-          <div><label class="form-label">From</label><input type="text" id="customStart" placeholder="YYYY-MM-DD" value="{{ ($rangePreset??'')==='custom'?($startDate??''):'' }}" style="width:150px"></div>
-          <div><label class="form-label">To</label><input type="text" id="customEnd" placeholder="YYYY-MM-DD" value="{{ ($rangePreset??'')==='custom'?($endDate??''):'' }}" style="width:150px"></div>
+          <div>
+            <label class="form-label">Select Date Range</label>
+            <input type="text" id="customDateRange" placeholder="Pick a date range..." style="width:260px" value="{{ ($rangePreset??'')==='custom'&& !empty($startDate) && !empty($endDate) ? \Carbon\Carbon::parse($startDate)->format('Y-m-d').' to '.\Carbon\Carbon::parse($endDate)->format('Y-m-d') : '' }}">
+          </div>
           <button type="button" class="btn btn-primary btn-sm" id="btnApplyCustom" style="margin-top:18px"><i data-feather="check" style="width:12px;height:12px"></i> Apply</button>
         </div>
       </div>
@@ -212,18 +214,20 @@ $(document).ready(function(){
     }
   });
 
-  flatpickr('.fp-date',{dateFormat:'Y-m-d',altInput:true,altFormat:'j F Y',allowInput:true});
-
   $('.preset-btn').on('click',function(){
     var p=$(this).data('preset');
     if(p==='custom'){$('#customRange').slideToggle(200);$('.preset-btn').removeClass('active');$(this).addClass('active');$('#rangePresetInput').val('custom')}
     else{$('#customRange').slideUp(200);$('.preset-btn').removeClass('active');$(this).addClass('active');$('#rangePresetInput').val(p);$('#startDateInput').val('');$('#endDateInput').val('');$('#dateRangeForm').submit()}
   });
 
+  // Flatpickr range picker
+  var fp=flatpickr('#customDateRange',{mode:'range',dateFormat:'Y-m-d',altInput:true,altFormat:'j F Y',allowInput:true});
+
   $('#btnApplyCustom').on('click',function(){
-    var s=$('#customStart').val(),e=$('#customEnd').val();
-    if(!s||!e){showToast('Please select both dates.','warning');return}
-    if(new Date(s)>new Date(e)){showToast('Start date cannot be after end date.','error');return}
+    var val=fp.selectedDates;
+    if(!val||val.length<2){showToast('Please select both dates.','warning');return}
+    var s=$.flatpickr.formatDate(val[0],'Y-m-d');
+    var e=$.flatpickr.formatDate(val[1],'Y-m-d');
     $('#startDateInput').val(s);$('#endDateInput').val(e);$('#rangePresetInput').val('custom');$('#dateRangeForm').submit();
   });
 
