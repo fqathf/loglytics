@@ -221,7 +221,7 @@ $(document).ready(function(){
   });
 
   // Flatpickr range picker
-  var fp=flatpickr('#customDateRange',{mode:'range',dateFormat:'Y-m-d',altInput:true,altFormat:'j F Y',allowInput:true});
+  var fp=flatpickr('#customDateRange',{mode:'range',dateFormat:'Y-m-d',allowInput:true});
 
   $('#btnApplyCustom').on('click',function(){
     var val=fp.selectedDates;
