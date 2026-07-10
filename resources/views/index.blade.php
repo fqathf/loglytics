@@ -34,7 +34,7 @@
 </div>
 
 <!-- Stats -->
-<div class="row mb-4">
+<div class="row mb-4" style="margin-bottom:2.5rem!important">
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-danger">{{ number_format($statistics['total_errors']) }}</h2><p class="stat-label">Total Errors</p></div><div class="stat-icon" style="background:rgba(239,68,68,.1)"><i data-feather="alert-circle" style="color:var(--danger)"></i></div></div></div></div>
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-warning">{{ number_format($statistics['unique_exceptions']) }}</h2><p class="stat-label">Unique Exceptions</p></div><div class="stat-icon" style="background:rgba(245,158,11,.1)"><i data-feather="alert-triangle" style="color:var(--warning)"></i></div></div></div></div>
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-success">{{ number_format($statistics['bugs_solved']??0) }}</h2><p class="stat-label">Solved</p></div><div class="stat-icon" style="background:rgba(34,197,94,.1)"><i data-feather="check-circle" style="color:var(--success)"></i></div></div></div></div>
