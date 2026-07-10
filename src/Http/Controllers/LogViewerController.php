@@ -7,39 +7,73 @@ use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class LogViewerController extends Controller
 {
-    /**
-     * @var LogViewerService
-     */
     protected LogViewerService $logViewerService;
 
-    /**
-     * Constructor.
-     * @param LogViewerService $logViewerService
-     */
     public function __construct(LogViewerService $logViewerService)
     {
         $this->logViewerService = $logViewerService;
+        $this->authorizeAccess();
     }
 
     /**
-     * Halaman utama log viewer - dashboard.
-     * @param Request $request
-     * @return View
+     * Check authorization before accessing log viewer.
      */
+    protected function authorizeAccess(): void
+    {
+        $config = config('loglytics.authorization', []);
+        if (empty($config['enabled'])) return;
+
+        // Gate-based authorization
+        if (!empty($config['gate'])) {
+            $gateName = $config['gate'];
+            if (!Gate::forUser(Auth::user())->check($gateName)) {
+                abort(403, 'Unauthorized access to Log Viewer.');
+            }
+            return;
+        }
+
+        // Allow-list based authorization
+        if (!empty($config['allow_only'])) {
+            $userId = Auth::id();
+            if (!in_array($userId, $config['allow_only'])) {
+                abort(403, 'Unauthorized access to Log Viewer.');
+            }
+            return;
+        }
+    }
+
+    /**
+     * Sanitize filename — prevent path traversal.
+     * Only allow basename with whitelisted extensions.
+     */
+    protected function sanitizeFilename(string $filename): string
+    {
+        $filename = basename($filename);
+        $allowed = config('loglytics.allowed_extensions', ['log']);
+        $ext = pathinfo($filename, PATHINFO_EXTENSION);
+        if (!in_array($ext, $allowed)) {
+            $filename = 'laravel.log';
+        }
+        return $filename;
+    }
+
     public function index(Request $request): View
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
+        $level = $request->get('level');
         
         $logFiles = $this->logViewerService->getLogFiles();
-        $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate);
-        $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate);
+        $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate, $level);
+        $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
         
         return view('loglytics::index', [
             'logFiles' => $logFiles,
@@ -51,19 +85,16 @@ class LogViewerController extends Controller
             'startDate' => $startDate,
             'endDate' => $endDate,
             'rangePreset' => $rangePreset,
+            'currentLevel' => $level,
         ]);
     }
 
-    /**
-     * Mendapatkan data error summary untuk DataTables.
-     * @param Request $request
-     * @return JsonResponse
-     */
     public function getErrorSummary(Request $request): JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate);
+        $level = $request->get('level');
+        $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
         
         $data = $parsed['summary']->map(function ($item, $index) use ($filename) {
             return [
@@ -87,14 +118,9 @@ class LogViewerController extends Controller
         return response()->json(['data' => $data->values()]);
     }
 
-    /**
-     * Halaman detail error per exception type.
-     * @param Request $request
-     * @return View|\Illuminate\Http\RedirectResponse
-     */
     public function detail(Request $request): View|\Illuminate\Http\RedirectResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         $exceptionType = base64_decode($request->get('exception', ''));
         
         if (empty($exceptionType)) {
@@ -124,14 +150,9 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * Mendapatkan data error detail untuk DataTables.
-     * @param Request $request
-     * @return JsonResponse
-     */
     public function getErrorDetail(Request $request): JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         $exceptionType = base64_decode($request->get('exception', ''));
         
         $logErrors = $this->logViewerService->getErrorsByType($filename, $exceptionType);
@@ -161,14 +182,9 @@ class LogViewerController extends Controller
         return response()->json(['data' => $data->values()]);
     }
 
-    /**
-     * Menampilkan detail satu log entry.
-     * @param Request $request
-     * @return View|JsonResponse
-     */
     public function show(Request $request): View|JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         $hash = $request->get('hash', '');
         
         $logDetail = $this->logViewerService->getLogDetail($filename, $hash);
@@ -190,19 +206,14 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * Arsipkan log file.
-     * @param Request $request
-     * @return JsonResponse
-     */
     public function archive(Request $request): JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         
         if ($filename !== 'laravel.log') {
             return response()->json([
                 'success' => false,
-                'message' => 'Hanya file laravel.log yang dapat diarsipkan.',
+                'message' => 'Only laravel.log can be archived.',
             ], 400);
         }
         
@@ -215,52 +226,78 @@ class LogViewerController extends Controller
         return response()->json($result, 500);
     }
 
-    /**
-     * Download log file.
-     * @param Request $request
-     * @return BinaryFileResponse|JsonResponse
-     */
     public function download(Request $request): BinaryFileResponse|JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         $filePath = $this->logViewerService->getLogFilePath($filename);
         
         if (!$filePath) {
             return response()->json([
                 'success' => false,
-                'message' => 'Log file tidak ditemukan.',
+                'message' => 'Log file not found.',
             ], 404);
         }
         
         return response()->download($filePath, $filename);
     }
 
-    /**
-     * Mendapatkan statistik untuk dashboard.
-     * @param Request $request
-     * @return JsonResponse
-     */
     public function statistics(Request $request): JsonResponse
     {
-        $filename = $request->get('file', 'laravel.log');
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate);
+        $level = $request->get('level');
+        $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate, $level);
         
         return response()->json($statistics);
     }
 
-    /**
-     * Toggle status bug (solved/open).
-     * @param Request $request
-     * @return JsonResponse
-     */
+    public function export(Request $request): Response
+    {
+        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
+        list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
+        $level = $request->get('level');
+        $maxRows = config('loglytics.export.max_rows', 5000);
+        $delimiter = config('loglytics.export.delimiter', ',');
+
+        $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
+        $entries = $parsed['errors']->flatten(1)->take($maxRows);
+
+        $headers = [
+            'Content-Type' => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="loglytics-export-' . date('Ymd-His') . '.csv"',
+        ];
+
+        $callback = function () use ($entries, $delimiter) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['Datetime', 'Level', 'Exception Type', 'Message', 'File', 'Line', 'Error Code', 'User ID', 'Status'], $delimiter);
+
+            foreach ($entries as $entry) {
+                fputcsv($handle, [
+                    $entry['datetime'] ?? '',
+                    $entry['level'] ?? '',
+                    $entry['exception_type'] ?? '',
+                    $entry['message'] ?? '',
+                    $entry['file'] ?? '',
+                    $entry['line'] ?? '',
+                    $entry['error_code'] ?? '',
+                    $entry['user_id'] ?? '',
+                    $entry['bug_status'] ?? 'open',
+                ], $delimiter);
+            }
+
+            fclose($handle);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
     public function toggleBugStatus(Request $request): JsonResponse
     {
         $request->validate([
-            'log_hash' => 'required|string|size:32',
+            'log_hash' => 'required|string|size:64',
             'status' => 'required|in:open,solved',
             'notes' => 'nullable|string|max:1000',
-            'exception_type' => 'nullable|string',
+            'exception_type' => 'nullable|string|max:500',
         ]);
 
         $logHash = $request->input('log_hash');
@@ -274,8 +311,8 @@ class LogViewerController extends Controller
         return response()->json([
             'success' => true,
             'message' => $status === 'solved' 
-                ? 'Occurrence berhasil ditandai sebagai Solved.' 
-                : 'Occurrence berhasil dikembalikan ke status Open.',
+                ? 'Occurrence marked as Solved.' 
+                : 'Occurrence reverted to Open.',
             'data' => [
                 'status' => $bugStatus->status,
                 'solved_by' => $bugStatus->solvedBy ? $bugStatus->solvedBy->name : null,
@@ -284,19 +321,14 @@ class LogViewerController extends Controller
         ]);
     }
 
-    /**
-     * Bulk toggle status bug untuk beberapa occurrence sekaligus.
-     * @param Request $request
-     * @return JsonResponse
-     */
     public function bulkToggleBugStatus(Request $request): JsonResponse
     {
         $request->validate([
-            'log_hashes' => 'required|array|min:1',
-            'log_hashes.*' => 'required|string|size:32',
+            'log_hashes' => 'required|array|min:1|max:100',
+            'log_hashes.*' => 'required|string|size:64',
             'status' => 'required|in:open,solved',
             'notes' => 'nullable|string|max:1000',
-            'exception_type' => 'nullable|string',
+            'exception_type' => 'nullable|string|max:500',
         ]);
 
         $logHashes = $request->input('log_hashes');
@@ -313,15 +345,13 @@ class LogViewerController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $count . ' baris log berhasil di-' . ($status === 'solved' ? 'set Solved' : 'set Open') . '.',
+            'message' => $count . ' log(s) ' . ($status === 'solved' ? 'set Solved' : 'set Open') . '.',
             'count' => $count,
         ]);
     }
 
     /**
-     * Resolves start date, end date, and preset name from request.
-     * @param Request $request
-     * @return array [startDate, endDate, rangePreset]
+     * Resolve start date, end date, and preset name from request.
      */
     protected function resolveDatesFromPreset(Request $request): array
     {

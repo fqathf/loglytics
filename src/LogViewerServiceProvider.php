@@ -2,38 +2,20 @@
 
 namespace Fqathf\Loglytics;
 
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class LogViewerServiceProvider extends ServiceProvider
 {
-    /**
-     * Bootstrap any application services.
-     *
-     * @return void
-     */
     public function boot(): void
     {
-        $this->registerRoutes();
         $this->registerConfig();
+        $this->registerRoutes();
         $this->registerViews();
         $this->registerMigrations();
+        $this->registerGate();
     }
 
-    /**
-     * Register routes for the package.
-     *
-     * @return void
-     */
-    protected function registerRoutes(): void
-    {
-        $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
-    }
-
-    /**
-     * Register config for the package.
-     *
-     * @return void
-     */
     protected function registerConfig(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/loglytics.php', 'loglytics');
@@ -43,11 +25,11 @@ class LogViewerServiceProvider extends ServiceProvider
         ], 'loglytics-config');
     }
 
-    /**
-     * Register views for the package.
-     *
-     * @return void
-     */
+    protected function registerRoutes(): void
+    {
+        $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
+    }
+
     protected function registerViews(): void
     {
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'loglytics');
@@ -57,11 +39,6 @@ class LogViewerServiceProvider extends ServiceProvider
         ], 'loglytics-views');
     }
 
-    /**
-     * Register migrations for the package.
-     *
-     * @return void
-     */
     protected function registerMigrations(): void
     {
         if ($this->app->runningInConsole()) {
@@ -70,6 +47,26 @@ class LogViewerServiceProvider extends ServiceProvider
             ], 'loglytics-migrations');
 
             $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+        }
+    }
+
+    /**
+     * Register authorization gate if configured.
+     * Users can define this gate in their AuthServiceProvider:
+     *
+     *   Gate::define('viewLogViewer', function ($user) {
+     *       return $user->isAdmin();
+     *   });
+     */
+    protected function registerGate(): void
+    {
+        $config = config('loglytics.authorization', []);
+        if (empty($config['enabled']) || empty($config['gate'])) return;
+
+        $gateName = $config['gate'];
+
+        if (!Gate::has($gateName)) {
+            Gate::define($gateName, fn($user) => true);
         }
     }
 }

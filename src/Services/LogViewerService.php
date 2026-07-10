@@ -5,38 +5,46 @@ namespace Fqathf\Loglytics\Services;
 use Fqathf\Loglytics\Models\LogBugStatus;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 
 class LogViewerService
 {
-    /**
-     * Path ke direktori log.
-     * @var string
-     */
     protected string $logPath;
 
-    /**
-     * Constructor.
-     */
     public function __construct()
     {
-        $this->logPath = storage_path('logs');
+        $this->logPath = config('loglytics.log_path') ?? storage_path('logs');
     }
 
     /**
-     * Mendapatkan daftar file log yang tersedia.
-     * @return Collection
+     * Sanitize path — prevent path traversal.
+     * Returns absolute path only within logPath directory.
      */
+    protected function safePath(string $filename): string
+    {
+        $filename = basename($filename);
+        $filePath = realpath($this->logPath . DIRECTORY_SEPARATOR . $filename);
+        $logPathReal = realpath($this->logPath);
+
+        if ($filePath === false || $logPathReal === false || strpos($filePath, $logPathReal) !== 0) {
+            return $this->logPath . DIRECTORY_SEPARATOR . 'laravel.log';
+        }
+
+        return $filePath;
+    }
+
     public function getLogFiles(): Collection
     {
         if (!File::isDirectory($this->logPath)) {
             return collect();
         }
 
+        $allowed = config('loglytics.allowed_extensions', ['log']);
         $files = File::files($this->logPath);
         
         return collect($files)
-            ->filter(fn($file) => pathinfo($file, PATHINFO_EXTENSION) === 'log')
+            ->filter(fn($file) => in_array(pathinfo($file, PATHINFO_EXTENSION), $allowed))
             ->map(function ($file) {
                 return [
                     'name' => $file->getFilename(),
@@ -51,16 +59,36 @@ class LogViewerService
     }
 
     /**
-     * Parse log file dan kelompokkan berdasarkan exception type.
-     * Menggunakan streaming untuk file besar.
-     * @param string|null $filename
-     * @param string|null $startDate Filter tanggal mulai (format: Y-m-d)
-     * @param string|null $endDate Filter tanggal akhir (format: Y-m-d)
-     * @return array
+     * Build cache key for parsed log results.
      */
-    public function parseLogFile(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null): array
+    protected function cacheKey(string $filename, ?string $startDate, ?string $endDate, ?string $level): string
     {
-        $filePath = $this->logPath . DIRECTORY_SEPARATOR . $filename;
+        $prefix = config('loglytics.cache.prefix', 'loglytics');
+        return "{$prefix}:parsed:{$filename}:{$startDate}:{$endDate}:{$level}";
+    }
+
+    /**
+     * Parse log file with optional caching.
+     */
+    public function parseLogFile(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null, ?string $level = null): array
+    {
+        $cacheEnabled = config('loglytics.cache.enabled', true);
+        $cacheTtl = config('loglytics.cache.ttl', 60);
+
+        if ($cacheEnabled) {
+            $key = $this->cacheKey($filename ?? 'laravel.log', $startDate, $endDate, $level);
+            return Cache::remember($key, $cacheTtl, fn() => $this->doParseLogFile($filename, $startDate, $endDate, $level));
+        }
+
+        return $this->doParseLogFile($filename, $startDate, $endDate, $level);
+    }
+
+    /**
+     * Core parsing logic.
+     */
+    protected function doParseLogFile(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null, ?string $level = null): array
+    {
+        $filePath = $this->safePath($filename ?? 'laravel.log');
         
         if (!File::exists($filePath)) {
             return [
@@ -74,7 +102,6 @@ class LogViewerService
         $fileSize = filesize($filePath);
         $maxFileSize = config('loglytics.max_file_size', 20971520);
         
-        // Untuk file besar, sampling dari beberapa bagian file
         if ($fileSize > $maxFileSize) {
             $entries = $this->extractLogEntriesSampled($filePath, $fileSize);
         } else {
@@ -83,15 +110,16 @@ class LogViewerService
             unset($content);
         }
 
-        // Filter berdasarkan date range jika diberikan
         if ($startDate || $endDate) {
             $entries = $this->filterByDateRange($entries, $startDate, $endDate);
         }
 
-        // Ambil semua bug statuses dari database sekaligus (indexed by log_hash)
+        if ($level) {
+            $entries = $this->filterByLevel($entries, $level);
+        }
+
         $bugStatuses = $this->getAllBugStatuses();
 
-        // Petakan status bug ke masing-masing occurrence/entry
         $entries = $entries->map(function ($entry) use ($bugStatuses) {
             $bugStatus = $bugStatuses->get($entry['hash']);
             $entry['bug_status'] = $bugStatus ? $bugStatus->status : 'open';
@@ -101,10 +129,8 @@ class LogViewerService
             return $entry;
         });
         
-        // Kelompokkan berdasarkan exception type
         $grouped = $entries->groupBy('exception_type');
         
-        // Buat summary untuk setiap exception type
         $summary = $grouped->map(function ($items, $exceptionType) {
             $latestEntry = $items->sortByDesc('datetime')->first();
             $solvedCount = $items->where('bug_status', 'solved')->count();
@@ -134,32 +160,27 @@ class LogViewerService
     }
 
     /**
-     * Filter entries berdasarkan date range.
-     * @param Collection $entries
-     * @param string|null $startDate
-     * @param string|null $endDate
-     * @return Collection
+     * Filter entries by log level.
      */
+    protected function filterByLevel(Collection $entries, string $level): Collection
+    {
+        $levels = array_map('strtoupper', explode(',', $level));
+        return $entries->filter(function ($entry) use ($levels) {
+            return in_array(strtoupper($entry['level']), $levels);
+        })->values();
+    }
+
     protected function filterByDateRange(Collection $entries, ?string $startDate, ?string $endDate): Collection
     {
         return $entries->filter(function ($entry) use ($startDate, $endDate) {
             $datetime = $entry['datetime_carbon'] ?? null;
             if (!$datetime) return false;
-
-            if ($startDate && $datetime->lt(Carbon::parse($startDate)->startOfDay())) {
-                return false;
-            }
-            if ($endDate && $datetime->gt(Carbon::parse($endDate)->endOfDay())) {
-                return false;
-            }
+            if ($startDate && $datetime->lt(Carbon::parse($startDate)->startOfDay())) return false;
+            if ($endDate && $datetime->gt(Carbon::parse($endDate)->endOfDay())) return false;
             return true;
         })->values();
     }
 
-    /**
-     * Ambil semua bug statuses dari database, indexed by log_hash.
-     * @return Collection
-     */
     protected function getAllBugStatuses(): Collection
     {
         try {
@@ -169,25 +190,18 @@ class LogViewerService
         }
     }
 
-    /**
-     * Extract log entries dengan sampling dari beberapa bagian file.
-     * @param string $filePath
-     * @param int $fileSize
-     * @return Collection
-     */
     protected function extractLogEntriesSampled(string $filePath, int $fileSize): Collection
     {
         $allEntries = collect();
-        $chunkSize = 5 * 1024 * 1024; // 5MB per chunk
+        $chunkSize = 5 * 1024 * 1024;
         $maxEntries = config('loglytics.max_entries', 2000);
         
-        // Sampling positions: awal, beberapa titik tengah, dan akhir
         $positions = [
-            0, // Awal
-            (int)($fileSize * 0.25), // 25%
-            (int)($fileSize * 0.5),  // 50%
-            (int)($fileSize * 0.75), // 75%
-            max(0, $fileSize - $chunkSize), // Akhir
+            0,
+            (int)($fileSize * 0.25),
+            (int)($fileSize * 0.5),
+            (int)($fileSize * 0.75),
+            max(0, $fileSize - $chunkSize),
         ];
         
         $entriesPerChunk = (int)ceil($maxEntries / count($positions));
@@ -195,28 +209,15 @@ class LogViewerService
         foreach ($positions as $position) {
             $content = $this->readChunkAtPosition($filePath, $position, $chunkSize);
             $entries = $this->extractLogEntries($content);
-            
-            // Ambil sebagian entries dari setiap chunk
             $sampled = $entries->take($entriesPerChunk);
             $allEntries = $allEntries->merge($sampled);
-            
             unset($content, $entries, $sampled);
-            
-            if ($allEntries->count() >= $maxEntries) {
-                break;
-            }
+            if ($allEntries->count() >= $maxEntries) break;
         }
         
         return $allEntries->unique('hash')->values();
     }
 
-    /**
-     * Baca chunk dari posisi tertentu dalam file.
-     * @param string $filePath
-     * @param int $position
-     * @param int $chunkSize
-     * @return string
-     */
     protected function readChunkAtPosition(string $filePath, int $position, int $chunkSize): string
     {
         $handle = fopen($filePath, 'rb');
@@ -236,15 +237,6 @@ class LogViewerService
         return $content;
     }
 
-    /**
-     * Mendapatkan detail error berdasarkan exception type.
-     * @param string $filename
-     * @param string $exceptionType
-     * @param int $limit Maximum entries to return
-     * @param string|null $startDate
-     * @param string|null $endDate
-     * @return Collection
-     */
     public function getErrorsByType(string $filename, string $exceptionType, int $limit = 100, ?string $startDate = null, ?string $endDate = null): Collection
     {
         $parsed = $this->parseLogFile($filename, $startDate, $endDate);
@@ -268,31 +260,16 @@ class LogViewerService
         return $collection->sortByDesc('datetime')->take($limit)->values();
     }
 
-    /**
-     * Mendapatkan detail satu log entry.
-     * @param string $filename
-     * @param string $hash
-     * @return array|null
-     */
     public function getLogDetail(string $filename, string $hash): ?array
     {
         $parsed = $this->parseLogFile($filename);
-        
         foreach ($parsed['errors'] as $entries) {
             $found = $entries->firstWhere('hash', $hash);
-            if ($found) {
-                return $found;
-            }
+            if ($found) return $found;
         }
-        
         return null;
     }
 
-    /**
-     * Extract log entries dari konten file.
-     * @param string $content
-     * @return Collection
-     */
     protected function extractLogEntries(string $content): Collection
     {
         $entries = collect();
@@ -311,9 +288,7 @@ class LogViewerService
                     if ($entry !== null) {
                         $entries->push($entry);
                         $entryCount++;
-                        if ($entryCount >= $maxEntries) {
-                            break;
-                        }
+                        if ($entryCount >= $maxEntries) break;
                     }
                 }
                 
@@ -343,12 +318,6 @@ class LogViewerService
         return $entries;
     }
 
-    /**
-     * Process a single log entry.
-     * @param array $currentEntry
-     * @param array $currentLines
-     * @return array|null
-     */
     protected function processLogEntry(array $currentEntry, array $currentLines): ?array
     {
         $messageBlock = implode("\n", $currentLines);
@@ -390,15 +359,10 @@ class LogViewerService
             'context_url' => $parsed['context_url'],
             'context_method' => $parsed['context_method'],
             'raw' => $currentEntry['raw_first_line'] . "\n" . $messageBlock,
-            'hash' => md5($currentEntry['datetime'] . $exceptionType . $message),
+            'hash' => hash('sha256', $currentEntry['datetime'] . $exceptionType . $message),
         ];
     }
 
-    /**
-     * Parse detail exception dari message block.
-     * @param string $messageBlock
-     * @return array
-     */
     protected function parseExceptionMessage(string $messageBlock): array
     {
         $result = [
@@ -425,22 +389,18 @@ class LogViewerService
                 if (!empty($jsonData['error_code'])) {
                     $result['error_code'] = $jsonData['error_code'];
                 }
-                
                 if (isset($jsonData['user_id']) && $jsonData['user_id'] !== null) {
                     $result['user_id'] = (int)$jsonData['user_id'];
                 }
-
                 if (!empty($jsonData['exception_class'])) {
                     $result['exception_class'] = $this->normalizeBackslashes($jsonData['exception_class']);
                 }
-
                 if (!empty($jsonData['url'])) {
                     $result['context_url'] = $jsonData['url'];
                 }
                 if (!empty($jsonData['method'])) {
                     $result['context_method'] = $jsonData['method'];
                 }
-
                 if (empty($result['file']) && !empty($jsonData['file'])) {
                     $result['file'] = $this->normalizeBackslashes($jsonData['file']);
                 }
@@ -485,11 +445,6 @@ class LogViewerService
         return $result;
     }
 
-    /**
-     * Normalize backslashes dalam string.
-     * @param string $string
-     * @return string
-     */
     protected function normalizeBackslashes(string $string): string
     {
         while (strpos($string, '\\\\') !== false) {
@@ -498,90 +453,56 @@ class LogViewerService
         return $string;
     }
 
-    /**
-     * Hitung trend berdasarkan waktu kejadian.
-     * @param Collection $items
-     * @return string
-     */
     protected function calculateTrend(Collection $items): string
     {
         $now = Carbon::now();
         $recentCount = $items->filter(function ($item) use ($now) {
             $datetime = $item['datetime_carbon'] ?? null;
-            return $datetime && $datetime->greaterThan($now->subDays(1));
+            return $datetime && $datetime->greaterThan($now->copy()->subDays(1));
         })->count();
         
         $totalCount = $items->count();
         if ($totalCount <= 1) return 'stable';
         
         $ratio = $recentCount / $totalCount;
-        if ($ratio > 0.5) {
-            return 'increasing';
-        } elseif ($ratio > 0.2) {
-            return 'stable';
-        } else {
-            return 'decreasing';
-        }
+        if ($ratio > 0.5) return 'increasing';
+        elseif ($ratio > 0.2) return 'stable';
+        else return 'decreasing';
     }
 
-    /**
-     * Tentukan severity berdasarkan jumlah occurrence.
-     * @param int $count
-     * @return string
-     */
     protected function getSeverity(int $count): string
     {
-        if ($count >= 50) {
-            return 'critical';
-        } elseif ($count >= 20) {
-            return 'high';
-        } elseif ($count >= 5) {
-            return 'medium';
-        } else {
-            return 'low';
-        }
+        if ($count >= 50) return 'critical';
+        elseif ($count >= 20) return 'high';
+        elseif ($count >= 5) return 'medium';
+        else return 'low';
     }
 
-    /**
-     * Format bytes ke readable format.
-     * @param int $bytes
-     * @return string
-     */
     protected function formatBytes(int $bytes): string
     {
         $units = ['B', 'KB', 'MB', 'GB'];
         $index = 0;
-        
         while ($bytes >= 1024 && $index < count($units) - 1) {
             $bytes /= 1024;
             $index++;
         }
-        
         return round($bytes, 2) . ' ' . $units[$index];
     }
 
-    /**
-     * Hapus log file.
-     * @param string $filename
-     * @return bool
-     */
     public function deleteLogFile(string $filename): bool
     {
-        $filePath = $this->logPath . DIRECTORY_SEPARATOR . $filename;
-        if (File::exists($filePath) && pathinfo($filePath, PATHINFO_EXTENSION) === 'log') {
+        $filePath = $this->safePath($filename);
+        $allowed = config('loglytics.allowed_extensions', ['log']);
+        if (File::exists($filePath) && in_array(pathinfo($filePath, PATHINFO_EXTENSION), $allowed)) {
+            $this->clearCache();
             return File::delete($filePath);
         }
         return false;
     }
 
-    /**
-     * Arsipkan log file default (laravel.log).
-     * @return array
-     */
     public function archiveLogFile(): array
     {
-        $filename = 'laravel.log';
-        $filePath = $this->logPath . DIRECTORY_SEPARATOR . $filename;
+        $filePath = $this->safePath('laravel.log');
         
         if (File::exists($filePath)) {
             $newFilename = 'loglytics-' . date('dmY') . '.log';
@@ -593,44 +514,34 @@ class LogViewerService
             }
             
             if (File::move($filePath, $newFilePath)) {
-                File::put($filePath, ''); // Buat kembali laravel.log yang kosong
+                File::put($filePath, '');
+                $this->clearCache();
                 return [
                     'success' => true,
-                    'message' => 'Log file berhasil diarsipkan menjadi ' . $newFilename,
+                    'message' => 'Log file archived as ' . $newFilename,
                 ];
             }
         }
         
         return [
             'success' => false,
-            'message' => 'Gagal mengarsipkan log file.',
+            'message' => 'Failed to archive log file.',
         ];
     }
 
-    /**
-     * Download log file.
-     * @param string $filename
-     * @return string|null
-     */
     public function getLogFilePath(string $filename): ?string
     {
-        $filePath = $this->logPath . DIRECTORY_SEPARATOR . $filename;
-        if (File::exists($filePath) && pathinfo($filePath, PATHINFO_EXTENSION) === 'log') {
+        $filePath = $this->safePath($filename);
+        $allowed = config('loglytics.allowed_extensions', ['log']);
+        if (File::exists($filePath) && in_array(pathinfo($filePath, PATHINFO_EXTENSION), $allowed)) {
             return $filePath;
         }
         return null;
     }
 
-    /**
-     * Mendapatkan statistik overview.
-     * @param string|null $filename
-     * @param string|null $startDate
-     * @param string|null $endDate
-     * @return array
-     */
-    public function getStatistics(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null): array
+    public function getStatistics(?string $filename = 'laravel.log', ?string $startDate = null, ?string $endDate = null, ?string $level = null): array
     {
-        $parsed = $this->parseLogFile($filename, $startDate, $endDate);
+        $parsed = $this->parseLogFile($filename, $startDate, $endDate, $level);
         $errors = $parsed['errors']->flatten(1);
         $now = Carbon::now();
 
@@ -655,15 +566,6 @@ class LogViewerService
         ];
     }
 
-    /**
-     * Toggle status bug untuk log occurrence tertentu.
-     * @param string $logHash
-     * @param string $status 'open' atau 'solved'
-     * @param int|null $userId User yang menandai
-     * @param string|null $notes Catatan opsional
-     * @param string|null $exceptionType Tipe exception opsional untuk pencatatan
-     * @return LogBugStatus
-     */
     public function toggleBugStatus(string $logHash, string $status, ?int $userId = null, ?string $notes = null, ?string $exceptionType = null): LogBugStatus
     {
         $bugStatus = LogBugStatus::updateOrCreate(
@@ -677,14 +579,21 @@ class LogViewerService
             ]
         );
         
+        $this->clearCache();
         return $bugStatus;
     }
 
     /**
-     * Resolve user name dari user_id dengan caching.
-     * @param int $userId
-     * @return string|null
+     * Clear all loglytics cache.
      */
+    protected function clearCache(): void
+    {
+        if (config('loglytics.cache.enabled', true)) {
+            $prefix = config('loglytics.cache.prefix', 'loglytics');
+            Cache::tags([$prefix])->flush();
+        }
+    }
+
     protected function resolveUserName(int $userId): ?string
     {
         static $userCache = [];

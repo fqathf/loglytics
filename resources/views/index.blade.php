@@ -5,6 +5,7 @@
 @section('stylesheets')
 <style>
     .preset-btn.active { background-color: #0d6efd; color: #fff; border-color: #0d6efd; }
+    .level-filter-btn.active { box-shadow: 0 0 0 2px currentColor; }
 </style>
 @endsection
 
@@ -15,7 +16,11 @@
             <h1 class="h3 mb-0 fw-bold">Log Viewer</h1>
             <small class="text-muted">Crashlytics-like error tracking</small>
         </div>
-        <div>
+        <div class="d-flex gap-2">
+            <a href="{{ route('loglytics.export', array_filter(['file' => $currentFile, 'start_date' => $startDate, 'end_date' => $endDate, 'range_preset' => $rangePreset, 'level' => $currentLevel])) }}" 
+               class="btn btn-outline-success btn-sm">
+                <i data-feather="download" style="width:14px;height:14px;" class="me-1"></i> Export CSV
+            </a>
             <div class="dropdown">
                 <button class="btn btn-primary dropdown-toggle" type="button" id="fileDropdown" data-bs-toggle="dropdown">
                     <i data-feather="file-text" class="me-1" style="width:16px;height:16px;"></i>
@@ -25,7 +30,7 @@
                     @foreach($logFiles as $file)
                         <li>
                             <a class="dropdown-item {{ $file['name'] === $currentFile ? 'active' : '' }}" 
-                               href="{{ route('loglytics.index', ['file' => $file['name']]) }}">
+                               href="{{ route('loglytics.index', array_merge(['file' => $file['name']], array_filter(['start_date' => $startDate, 'end_date' => $endDate, 'range_preset' => $rangePreset, 'level' => $currentLevel]))) }}">
                                 {{ $file['name'] }}
                                 <small class="d-block text-muted">{{ $file['size'] }} - {{ $file['modified'] }}</small>
                             </a>
@@ -92,6 +97,31 @@
         </div>
     </div>
 
+    <!-- Level Filter -->
+    <div class="card mb-4">
+        <div class="card-body py-2">
+            <div class="d-flex align-items-center flex-wrap gap-2">
+                <span class="text-muted me-2">
+                    <i data-feather="flag" style="width:14px;height:14px;"></i> Level:
+                </span>
+                @php $levels = ['ERROR', 'WARNING', 'INFO', 'DEBUG']; @endphp
+                @foreach($levels as $lvl)
+                    <a href="{{ route('loglytics.index', array_filter(['file' => $currentFile, 'start_date' => $startDate, 'end_date' => $endDate, 'range_preset' => $rangePreset, 'level' => $lvl])) }}" 
+                       class="btn btn-sm level-filter-btn level-{{ $lvl }} {{ ($currentLevel ?? '') === $lvl ? 'active' : '' }}" 
+                       style="color:#fff;">
+                        {{ $lvl }}
+                    </a>
+                @endforeach
+                @if(!empty($currentLevel))
+                    <a href="{{ route('loglytics.index', array_filter(['file' => $currentFile, 'start_date' => $startDate, 'end_date' => $endDate, 'range_preset' => $rangePreset])) }}" 
+                       class="btn btn-outline-secondary btn-sm">
+                        <i data-feather="x" style="width:12px;height:12px;" class="me-1"></i>Clear
+                    </a>
+                @endif
+            </div>
+        </div>
+    </div>
+
     <!-- Date Range Filter -->
     <div class="card mb-4">
         <div class="card-body py-2">
@@ -100,6 +130,7 @@
                 <input type="hidden" name="start_date" id="startDateInput" value="{{ $startDate ?? '' }}">
                 <input type="hidden" name="end_date" id="endDateInput" value="{{ $endDate ?? '' }}">
                 <input type="hidden" name="range_preset" id="rangePresetInput" value="{{ $rangePreset ?? '' }}">
+                <input type="hidden" name="level" id="levelInput" value="{{ $currentLevel ?? '' }}">
                 
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     <span class="text-muted">
@@ -119,7 +150,7 @@
                         </button>
                     </div>
 
-                    @if(!empty($startDate) || !empty($endDate))
+                    @if(!empty($startDate) || !empty($endDate) || !empty($currentLevel))
                     <a href="{{ route('loglytics.index', ['file' => $currentFile]) }}" class="btn btn-outline-secondary btn-sm">
                         <i data-feather="x" style="width:12px;height:12px;" class="me-1"></i>Reset
                     </a>
@@ -161,11 +192,11 @@
             <div class="d-flex gap-2">
                 <a href="{{ route('loglytics.download', ['file' => $currentFile]) }}" 
                    class="btn btn-outline-primary btn-sm">
-                    <i data-feather="download" class="me-1"></i> Download
+                    <i data-feather="download" class="me-1" style="width:14px;height:14px;"></i> Download
                 </a>
                 @if($currentFile === 'laravel.log')
                 <button type="button" class="btn btn-outline-danger btn-sm" id="btnArchiveLog">
-                    <i data-feather="archive" class="me-1"></i> Archive
+                    <i data-feather="archive" class="me-1" style="width:14px;height:14px;"></i> Archive
                 </button>
                 @endif
             </div>
@@ -196,7 +227,8 @@
 @section('scripts')
 <script>
     $(document).ready(function() {
-        // Initialize DataTable
+        var currentLevel = '{{ $currentLevel ?? "" }}';
+
         var table = $('#errorSummaryTable').DataTable({
             ajax: {
                 url: '{{ route("loglytics.get-summary") }}',
@@ -204,7 +236,8 @@
                     file: '{{ $currentFile }}',
                     start_date: '{{ $startDate ?? '' }}',
                     end_date: '{{ $endDate ?? '' }}',
-                    range_preset: '{{ $rangePreset ?? '' }}'
+                    range_preset: '{{ $rangePreset ?? '' }}',
+                    level: currentLevel
                 }
             },
             columns: [
@@ -218,9 +251,7 @@
                 { 
                     data: 'count', 
                     className: 'text-center',
-                    render: function(data) {
-                        return '<strong>' + data + '</strong>';
-                    }
+                    render: function(data) { return '<strong>' + data + '</strong>'; }
                 },
                 { 
                     data: 'severity',
@@ -262,9 +293,7 @@
                 }
             ],
             order: [[2, 'desc']],
-            drawCallback: function() {
-                feather.replace();
-            },
+            drawCallback: function() { feather.replace(); },
             language: {
                 emptyTable: "No errors found",
                 zeroRecords: "No matching records",
@@ -277,7 +306,6 @@
             }
         });
 
-        // Initialize Flatpickr
         $('.flatpickr-date').flatpickr({
             dateFormat: 'Y-m-d',
             altInput: true,
@@ -285,7 +313,6 @@
             allowInput: true
         });
 
-        // Preset buttons
         $('.preset-btn').on('click', function() {
             var preset = $(this).data('preset');
             if (preset === 'custom') {
@@ -304,25 +331,17 @@
             }
         });
 
-        // Custom range
         $('#btnApplyCustomRange').on('click', function() {
             var start = $('#customStartDate').val();
             var end = $('#customEndDate').val();
-            if (!start || !end) {
-                toastr.warning('Please select both start and end dates.');
-                return;
-            }
-            if (new Date(start) > new Date(end)) {
-                toastr.error('Start date cannot be after end date.');
-                return;
-            }
+            if (!start || !end) { toastr.warning('Please select both dates.'); return; }
+            if (new Date(start) > new Date(end)) { toastr.error('Start date cannot be after end date.'); return; }
             $('#startDateInput').val(start);
             $('#endDateInput').val(end);
             $('#rangePresetInput').val('custom');
             $('#dateRangeForm').submit();
         });
 
-        // Archive Log
         $('#btnArchiveLog').on('click', function() {
             Swal.fire({
                 title: 'Archive Log?',
@@ -338,10 +357,7 @@
                     $.ajax({
                         url: '{{ route("loglytics.archive") }}',
                         method: 'POST',
-                        data: {
-                            file: '{{ $currentFile }}',
-                            _token: '{{ csrf_token() }}'
-                        },
+                        data: { file: '{{ $currentFile }}', _token: '{{ csrf_token() }}' },
                         success: function(response) {
                             if (response.success) {
                                 toastr.success(response.message, 'Success');
@@ -350,9 +366,7 @@
                                 toastr.error(response.message, 'Error');
                             }
                         },
-                        error: function() {
-                            toastr.error('Failed to archive log.', 'Error');
-                        }
+                        error: function() { toastr.error('Failed to archive log.', 'Error'); }
                     });
                 }
             });

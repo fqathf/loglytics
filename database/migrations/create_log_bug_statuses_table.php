@@ -18,7 +18,7 @@ return new class extends Migration
         if (!Schema::hasTable($tableName)) {
             Schema::create($tableName, function (Blueprint $table) {
                 $table->id();
-                $table->string('log_hash', 64)->unique(); // MD5 hash dari log (datetime + exception_type + message)
+                $table->string('log_hash', 64)->unique(); // SHA-256 hash: hash('sha256', datetime + exception_type + message)
                 $table->string('exception_type', 500)->nullable();
                 $table->enum('status', ['open', 'solved'])->default('open');
                 

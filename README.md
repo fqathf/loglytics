@@ -4,23 +4,25 @@ A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. 
 
 ## Features
 
-- **Crashlytics-style Error Grouping** - Errors are automatically grouped by exception type
-- **Bug Status Tracking** - Mark individual log occurrences as `solved` or `open`
-- **Bulk Status Updates** - Select and update multiple log entries at once
-- **Date Range Filtering** - Filter logs by preset ranges (1 day, 3 days, 1 week, etc.) or custom dates
-- **Severity & Trend Analysis** - Visual indicators for severity levels and trend direction
-- **User Context** - Automatically resolves user information from log entries
-- **Stack Trace Viewer** - Full stack trace display with syntax highlighting
-- **Log Archive** - Archive `laravel.log` with one click
-- **Download Logs** - Download any log file directly
-- **Standalone UI** - No conflicts with your existing admin panel (Bootstrap 5 + Feather Icons via CDN)
-- **Configurable** - Customize route prefix, middleware, log path, and more
+- **Crashlytics-style Error Grouping** — Errors automatically grouped by exception type
+- **Bug Status Tracking** — Mark occurrences as `solved` or `open`
+- **Bulk Status Updates** — Select and update multiple entries at once
+- **Level Filtering** — Filter by ERROR, WARNING, INFO, DEBUG
+- **Date Range Filtering** — Preset ranges (1 day, 1 week, etc.) or custom dates
+- **Severity & Trend Analysis** — Visual indicators for severity and trend direction
+- **CSV Export** — Export filtered log data to CSV
+- **Dark Mode** — Toggle between light and dark themes
+- **Log Caching** — Parsed results cached for better performance
+- **Standalone UI** — Bootstrap 5 + Feather Icons via CDN, no conflicts with your admin panel
+- **Configurable Authorization** — Gate-based or allow-list authorization
+- **Rate Limiting** — Built-in rate limiting on write operations
+- **Supports Laravel 9, 10, 11**
 
 ## Requirements
 
 - PHP ^8.0
 - Laravel ^9.0 | ^10.0 | ^11.0
-- SQLite or MySQL/PostgreSQL database (for bug status tracking)
+- SQLite or MySQL/PostgreSQL (for bug status tracking)
 
 ## Installation
 
@@ -28,56 +30,74 @@ A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. 
 composer require fqathf/loglytics
 ```
 
-The service provider is auto-discovered. Publish the config and run migrations:
+The service provider is auto-discovered. Run migrations:
 
 ```bash
-# Publish config file
+php artisan migrate
+```
+
+### Optional: Publish Configuration
+
+```bash
+# Publish config only
 php artisan vendor:publish --tag=loglytics-config
 
-# Run migrations (creates log_bug_statuses table)
-php artisan migrate
-
-# Optional: Publish views to customize
+# Publish views (to customize UI)
 php artisan vendor:publish --tag=loglytics-views
+
+# Publish migrations (to customize table)
+php artisan vendor:publish --tag=loglytics-migrations
 ```
+
+## Quick Start
+
+Navigate to `/log-viewer` in your browser. Done!
 
 ## Configuration
 
-After publishing, edit `config/loglytics.php`:
-
-```php
-return [
-    'route' => [
-        'prefix' => 'log-viewer',       // URL prefix
-        'middleware' => ['web', 'auth'], // Route middleware
-    ],
-
-    'database' => [
-        'user_model' => \App\Models\User::class, // Your User model
-        'user_primary_key_type' => 'bigInteger',  // 'bigInteger', 'uuid', or 'integer'
-        'table_name' => 'log_bug_statuses',
-    ],
-
-    'max_file_size' => 20971520, // 20 MB
-    'max_entries' => 2000,       // Max log entries per parse
-];
-```
-
-## Usage
-
-Navigate to `/log-viewer` in your browser. That's it!
-
-### Customizing the URL
+### Route & Middleware
 
 ```php
 // config/loglytics.php
 'route' => [
-    'prefix' => 'admin/logs',
-    'middleware' => ['web', 'auth', 'admin'],
+    'prefix' => 'log-viewer',        // Change URL prefix
+    'middleware' => ['web', 'auth'],  // Add your middleware
+    'domain' => null,                 // e.g. 'logs.example.com'
 ],
 ```
 
-### Using UUID for Users
+### Authorization
+
+Protect the log viewer with a Gate:
+
+```php
+// app/Providers/AuthServiceProvider.php
+public function boot()
+{
+    Gate::define('viewLogViewer', function ($user) {
+        return $user->isAdmin();
+    });
+}
+```
+
+```php
+// config/loglytics.php
+'authorization' => [
+    'enabled' => true,
+    'gate' => 'viewLogViewer',
+],
+```
+
+Or use an allow-list:
+
+```php
+'authorization' => [
+    'enabled' => true,
+    'allow_only' => [1, 2, 3], // User IDs
+],
+```
+
+### UUID Support
 
 If your `users` table uses UUIDs:
 
@@ -88,33 +108,80 @@ If your `users` table uses UUIDs:
 ],
 ```
 
+### Custom Log Path
+
+```php
+'log_path' => '/var/log/my-app', // Absolute path
+```
+
+### Caching
+
+```php
+'cache' => [
+    'enabled' => true,
+    'prefix' => 'loglytics',
+    'ttl' => 60, // seconds
+],
+```
+
+## Integration Guide
+
+### Minimal Setup
+
+```bash
+composer require fqathf/loglytics
+php artisan migrate
+# Visit /log-viewer
+```
+
+### Production Setup
+
+```php
+// config/loglytics.php
+return [
+    'route' => [
+        'prefix' => 'admin/logs',
+        'middleware' => ['web', 'auth', 'admin'],
+    ],
+    'authorization' => [
+        'enabled' => true,
+        'gate' => 'viewLogViewer',
+    ],
+    'cache' => [
+        'enabled' => true,
+        'ttl' => 120,
+    ],
+];
+```
+
+### Customizing Views
+
+```bash
+php artisan vendor:publish --tag=loglytics-views
+# Edit resources/views/vendor/loglytics/*.blade.php
+```
+
 ## Package Structure
 
 ```
 fqathf/loglytics/
-├── config/
-│   └── loglytics.php
-├── database/
-│   └── migrations/
-│       └── create_log_bug_statuses_table.php
-├── resources/
-│   └── views/
-│       ├── layout.blade.php
-│       ├── index.blade.php
-│       ├── detail.blade.php
-│       └── show.blade.php
-├── routes/
-│   └── web.php
+├── config/loglytics.php
+├── database/migrations/
+├── resources/views/
+├── routes/web.php
 ├── src/
-│   ├── Http/Controllers/
-│   │   └── LogViewerController.php
-│   ├── Models/
-│   │   └── LogBugStatus.php
-│   ├── Services/
-│   │   └── LogViewerService.php
+│   ├── Http/Controllers/LogViewerController.php
+│   ├── Models/LogBugStatus.php
+│   ├── Services/LogViewerService.php
 │   └── LogViewerServiceProvider.php
-└── composer.json
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+└── README.md
 ```
+
+## Security
+
+If you discover a security vulnerability, please report it through [GitHub Security Advisories](https://github.com/fqathf/loglytics/security/advisories/new) instead of using the issue tracker.
 
 ## License
 
