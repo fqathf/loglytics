@@ -226,8 +226,8 @@ $(document).ready(function(){
   $('#btnApplyCustom').on('click',function(){
     var val=fp.selectedDates;
     if(!val||val.length<2){showToast('Please select both dates.','warning');return}
-    var s=$.flatpickr.formatDate(val[0],'Y-m-d');
-    var e=$.flatpickr.formatDate(val[1],'Y-m-d');
+    var s=flatpickr.formatDate(val[0],'Y-m-d');
+    var e=flatpickr.formatDate(val[1],'Y-m-d');
     $('#startDateInput').val(s);$('#endDateInput').val(e);$('#rangePresetInput').val('custom');$('#dateRangeForm').submit();
   });
 
