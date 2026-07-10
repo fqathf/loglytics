@@ -3,9 +3,6 @@
 @section('stylesheets')
 <style>
 .preset-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}
-.level-filter{display:inline-flex;align-items:center;padding:.3rem .7rem;border-radius:9999px;font-size:.8rem;font-weight:600;color:#fff;cursor:pointer;text-decoration:none;transition:opacity .15s}
-.level-filter:hover{opacity:.85;text-decoration:none;color:#fff}
-.level-filter.active{box-shadow:0 0 0 2px var(--bg),0 0 0 4px currentColor}
 </style>
 @endsection
 
@@ -17,7 +14,7 @@
     <span class="small text-muted">Crashlytics-like error tracking</span>
   </div>
   <div class="d-flex gap-1">
-    <a href="{{ route('loglytics.export', array_filter(['file'=>$currentFile,'start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset,'level'=>$currentLevel])) }}" class="btn btn-outline-success btn-sm">
+    <a href="{{ route('loglytics.export', array_filter(['file'=>$currentFile,'start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset])) }}" class="btn btn-outline-success btn-sm">
       <i data-feather="download" style="width:14px;height:14px"></i> Export CSV
     </a>
     <div class="dropdown">
@@ -26,7 +23,7 @@
       </button>
       <div class="dropdown-menu">
         @foreach($logFiles as $file)
-        <a class="dropdown-item {{ $file['name']===$currentFile?'active':'' }}" href="{{ route('loglytics.index',array_merge(['file'=>$file['name']],array_filter(['start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset,'level'=>$currentLevel]))) }}">
+        <a class="dropdown-item {{ $file['name']===$currentFile?'active':'' }}" href="{{ route('loglytics.index',array_merge(['file'=>$file['name']],array_filter(['start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset]))) }}">
           {{ $file['name'] }}
           <span class="small">{{ $file['size'] }} - {{ $file['modified'] }}</span>
         </a>
@@ -44,21 +41,6 @@
   <div class="col-3"><div class="card stat-card"><div class="card-body"><div><h2 class="text-info">{{ number_format($statistics['bugs_open']??0) }}</h2><p class="stat-label">Open</p></div><div class="stat-icon" style="background:rgba(6,182,212,.1)"><i data-feather="alert-octagon" style="color:var(--info)"></i></div></div></div></div>
 </div>
 
-<!-- Level Filter -->
-<div class="card mb-3">
-  <div class="card-body py-1">
-    <div class="d-flex align-center gap-1" style="flex-wrap:wrap">
-      <span class="small text-muted me-1"><i data-feather="flag" style="width:12px;height:12px"></i> Level:</span>
-      @foreach(['ERROR','WARNING','INFO','DEBUG'] as $lvl)
-      <a href="{{ route('loglytics.index',array_filter(['file'=>$currentFile,'start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset,'level'=>$lvl])) }}" class="level-filter level-{{ $lvl }} {{ ($currentLevel??'')===$lvl?'active':'' }}">{{ $lvl }}</a>
-      @endforeach
-      @if(!empty($currentLevel))
-      <a href="{{ route('loglytics.index',array_filter(['file'=>$currentFile,'start_date'=>$startDate,'end_date'=>$endDate,'range_preset'=>$rangePreset])) }}" class="btn btn-sm btn-outline" style="margin-left:.5rem"><i data-feather="x" style="width:12px;height:12px"></i> Clear</a>
-      @endif
-    </div>
-  </div>
-</div>
-
 <!-- Date Range -->
 <div class="card mb-4">
   <div class="card-body py-1">
@@ -67,7 +49,6 @@
       <input type="hidden" name="start_date" id="startDateInput" value="{{ $startDate??'' }}">
       <input type="hidden" name="end_date" id="endDateInput" value="{{ $endDate??'' }}">
       <input type="hidden" name="range_preset" id="rangePresetInput" value="{{ $rangePreset??'' }}">
-      <input type="hidden" name="level" value="{{ $currentLevel??'' }}">
       <div class="d-flex align-center gap-1" style="flex-wrap:wrap">
         <span class="small text-muted"><i data-feather="calendar" style="width:12px;height:12px"></i> Range:</span>
         <div class="btn-group">
@@ -76,7 +57,7 @@
           @endforeach
           <button type="button" class="btn btn-sm btn-outline preset-btn {{ ($rangePreset??'')==='custom'?'active':'' }}" data-preset="custom" id="btnCustomRange"><i data-feather="edit-2" style="width:11px;height:11px"></i> Custom</button>
         </div>
-        @if(!empty($startDate)||!empty($endDate)||!empty($currentLevel))
+        @if(!empty($startDate)||!empty($endDate))
         <a href="{{ route('loglytics.index',['file'=>$currentFile]) }}" class="btn btn-sm btn-outline"><i data-feather="x" style="width:11px;height:11px"></i> Reset</a>
         @endif
         @if(!empty($startDate)&&!empty($endDate))
@@ -132,7 +113,7 @@
 <script>
 $(document).ready(function(){
   var tbl=$('#tblSummary').DataTable({
-    ajax:{url:'{{ route("loglytics.get-summary") }}',data:{file:'{{ $currentFile }}',start_date:'{{ $startDate??"" }}',end_date:'{{ $endDate??"" }}',range_preset:'{{ $rangePreset??"" }}',level:'{{ $currentLevel??"" }}'}},
+    ajax:{url:'{{ route("loglytics.get-summary") }}',data:{file:'{{ $currentFile }}',start_date:'{{ $startDate??"" }}',end_date:'{{ $endDate??"" }}',range_preset:'{{ $rangePreset??"" }}'}},
     columns:[
       {data:'no',className:'text-center',width:'5%'},
       {data:'exception_short',render:function(d,t,r){return '<span class="badge badge-secondary" title="'+escapeHtml(r.exception_type)+'">'+escapeHtml(d)+'</span>'}},

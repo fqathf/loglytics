@@ -1,5 +1,13 @@
 @extends('loglytics::layout')
 @section('title', 'Exception Detail')
+@section('stylesheets')
+<style>
+.level-filter{display:inline-flex;align-items:center;padding:.3rem .7rem;border-radius:9999px;font-size:.8rem;font-weight:600;color:#fff;cursor:pointer;text-decoration:none;transition:opacity .15s;border:2px solid transparent}
+.level-filter:hover{opacity:.85;text-decoration:none;color:#fff}
+.level-filter.active{box-shadow:0 0 0 2px var(--bg),0 0 0 4px currentColor}
+.level-filter.level-all{background:var(--muted);color:#fff}
+</style>
+@endsection
 @section('content')
 <!-- Header -->
 <div class="d-flex align-center justify-between mb-3" style="flex-wrap:wrap;gap:1rem">
@@ -35,6 +43,19 @@
       <button class="btn btn-success btn-sm" id="btnBulkSolved"><i data-feather="check-circle" style="width:13px;height:13px"></i> Set Solved</button>
       <button class="btn btn-danger btn-sm" id="btnBulkOpen"><i data-feather="alert-circle" style="width:13px;height:13px"></i> Set Open</button>
       <button class="btn btn-sm btn-outline" id="btnDeselect"><i data-feather="x" style="width:13px;height:13px"></i> Deselect</button>
+    </div>
+  </div>
+</div>
+
+<!-- Level Filter -->
+<div class="card mb-3">
+  <div class="card-body py-1">
+    <div class="d-flex align-center gap-1" style="flex-wrap:wrap">
+      <span class="small text-muted me-1"><i data-feather="flag" style="width:12px;height:12px"></i> Level:</span>
+      <a href="#" class="level-filter level-all active" data-level="all">ALL</a>
+      @foreach(['ERROR','WARNING','INFO','DEBUG'] as $lvl)
+      <a href="#" class="level-filter level-{{ $lvl }}" data-level="{{ $lvl }}">{{ $lvl }}</a>
+      @endforeach
     </div>
   </div>
 </div>
@@ -90,6 +111,19 @@ $(document).ready(function(){
     order:[[2,'desc']],
     drawCallback:function(){feather.replace();updateBulk()},
     language:{emptyTable:"No errors found",zeroRecords:"No matching records",info:"Showing _START_ to _END_ of _TOTAL_",infoEmpty:"Showing 0 to 0 of 0",infoFiltered:"(filtered from _MAX_)",lengthMenu:"Show _MENU_",search:"Search:"}
+  });
+
+  // Level filter
+  $(document).on('click','.level-filter',function(e){
+    e.preventDefault();
+    var level=$(this).data('level');
+    $('.level-filter').removeClass('active');
+    $(this).addClass('active');
+    if(level==='all'){
+      tbl.column(3).search('').draw();
+    }else{
+      tbl.column(3).search('^'+level+'$',true,false).draw();
+    }
   });
 
   // Select All
