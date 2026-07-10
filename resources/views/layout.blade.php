@@ -209,10 +209,10 @@ pre{background:var(--code-bg);padding:1rem;border-radius:6px;font-family:var(--m
 
 /* DataTables */
 .dataTables_wrapper{padding-top:.5rem}
-.dataTables_wrapper .dataTables_length{float:left;display:flex;align-items:center;gap:.5rem}
+.dataTables_wrapper .dataTables_length{float:left;display:flex;align-items:center;gap:.5rem;padding-bottom:.75rem}
 .dataTables_wrapper .dataTables_length label{font-size:.85rem;color:var(--muted);margin:0}
 .dataTables_wrapper .dataTables_length select{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.3rem .5rem;border-radius:4px;font-size:.85rem}
-.dataTables_wrapper .dataTables_filter{float:right;display:flex;align-items:center;gap:.5rem}
+.dataTables_wrapper .dataTables_filter{float:right;display:flex;align-items:center;gap:.5rem;padding-bottom:.75rem}
 .dataTables_wrapper .dataTables_filter label{font-size:.85rem;color:var(--muted);margin:0}
 .dataTables_wrapper .dataTables_filter input{background:var(--input-bg);border:1px solid var(--input-border);color:var(--input-text);padding:.35rem .7rem;border-radius:6px;font-size:.85rem;width:200px}
 .dataTables_wrapper .dataTables_filter input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px rgba(67,97,238,.15)}
