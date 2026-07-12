@@ -682,8 +682,17 @@ class LogViewerService
     protected function clearCache(): void
     {
         if (config('loglytics.cache.enabled', true)) {
-            $prefix = config('loglytics.cache.prefix', 'loglytics');
-            Cache::tags([$prefix])->flush();
+            try {
+                $store = Cache::getStore();
+                if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
+                    $prefix = config('loglytics.cache.prefix', 'loglytics');
+                    Cache::tags([$prefix])->flush();
+                } else {
+                    Cache::flush();
+                }
+            } catch (\Throwable $e) {
+                Cache::flush();
+            }
         }
     }
 
