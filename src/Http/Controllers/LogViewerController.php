@@ -162,7 +162,7 @@ class LogViewerController extends Controller
             return $item['datetime'] . '|' . $item['level'] . '|' . $item['message'] . '|' . ($item['file'] ?? '') . '|' . ($item['line'] ?? '');
         });
         
-        $data = $grouped->map(function ($items, $index) use ($filename) {
+        $data = $grouped->values()->map(function ($items, $index) use ($filename) {
             $first = $items->first();
             $occurrenceCount = $items->count();
             
