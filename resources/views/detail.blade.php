@@ -98,7 +98,7 @@ $(document).ready(function(){
   var tbl=$('#tblDetail').DataTable({
     ajax:{url:'{{ route("loglytics.get-detail") }}',data:{file:curFile,exception:exB64}},
     columns:[
-      {data:null,orderable:false,searchable:false,className:'text-center',width:'40px',render:function(d,t,r){var hashes=r.hashes||[];var c=hashes.some(function(h){return sel.indexOf(h)!==-1});return '<input type="checkbox" class="chk-row" data-hashes="'+hashes.join(',')+'" '+c?'checked':''+'>'}},
+      {data:null,orderable:false,searchable:false,className:'text-center',width:'40px',render:function(d,t,r){var hashes=r.hashes||[];var c=hashes.some(function(h){return sel.indexOf(h)!==-1});var chk=c?'checked':'';return '<input type="checkbox" class="chk-row" data-hashes="'+hashes.join(',')+'" '+chk+'>'}},
       {data:'no',className:'text-center',width:'5%'},
       {data:'datetime'},
       {data:'level',className:'text-center',render:function(d){return '<span class="badge level-'+d+'">'+d+'</span>'}},
