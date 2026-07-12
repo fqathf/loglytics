@@ -82,6 +82,7 @@ return [
         'enabled' => true,
         'prefix' => 'loglytics',
         'ttl' => 60, // detik
+        'store' => null, // null = default store, atau nama store khusus (e.g. 'redis', 'memcached')
     ],
 
     /*

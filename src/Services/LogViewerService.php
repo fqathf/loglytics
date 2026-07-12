@@ -681,19 +681,32 @@ class LogViewerService
 
     protected function clearCache(): void
     {
-        if (config('loglytics.cache.enabled', true)) {
-            try {
-                $store = Cache::getStore();
-                if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
-                    $prefix = config('loglytics.cache.prefix', 'loglytics');
-                    Cache::tags([$prefix])->flush();
-                } else {
-                    Cache::flush();
-                }
-            } catch (\Throwable $e) {
-                Cache::flush();
-            }
+        if (!config('loglytics.cache.enabled', true)) {
+            return;
         }
+
+        $prefix = config('loglytics.cache.prefix', 'loglytics');
+
+        // Strategy 1: Use tags (Redis, Memcached, DynamoDB)
+        try {
+            $store = Cache::getStore();
+            if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
+                Cache::tags([$prefix])->flush();
+                return;
+            }
+        } catch (\Throwable $e) {
+            // fall through
+        }
+
+        // Strategy 2: Use a dedicated cache store if configured
+        $dedicatedStore = config('loglytics.cache.store');
+        if ($dedicatedStore && Cache::store($dedicatedStore) !== Cache::store()) {
+            Cache::store($dedicatedStore)->flush();
+            return;
+        }
+
+        // Strategy 3: Do NOT flush entire app cache — let entries expire via TTL.
+        // Cache will naturally clear within config('loglytics.cache.ttl') seconds.
     }
 
     protected function resolveUserName(int $userId): ?string
