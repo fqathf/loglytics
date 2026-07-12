@@ -165,15 +165,65 @@ $(document).ready(function(){
   });
 
   function buildHtml(d){
-    var s='';
-    if(d.stacktrace&&d.stacktrace.length){s='<div class="mt-2"><h6 class="fw-bold mb-1"><i data-feather="layers" style="width:14px;height:14px" class="me-1"></i>Stack Trace</h6><div class="stacktrace">';d.stacktrace.forEach(function(t){s+='<div class="stacktrace-line"><span class="stacktrace-idx">#'+t.index+'</span> '+escapeHtml(t.trace)+'</div>'});s+='</div></div>'}
-    var u=d.user_id?'<div class="col-4 mb-2"><div class="form-label"><i data-feather="user" style="width:12px;height:12px"></i> User</div><div><span class="badge badge-primary">'+escapeHtml(d.user_name||'Unknown')+' (ID: '+d.user_id+')</span></div></div>':'';
-    var ec=d.error_code?'<div class="col-4 mb-2"><div class="form-label"><i data-feather="tag" style="width:12px;height:12px"></i> Error Code</div><div><code class="text-danger fw-bold">'+escapeHtml(d.error_code)+'</code></div></div>':'';
-    var ctx=(d.context_url||d.context_method)?'<div class="mb-2"><div class="form-label"><i data-feather="globe" style="width:12px;height:12px"></i> Request Context</div><div><code class="text-info">'+escapeHtml((d.context_method||'')+' '+(d.context_url||''))+'</code></div></div>':'';
-    var sb=d.bug_status==='solved'?'<span class="badge badge-success">SOLVED</span>':'<span class="badge badge-danger">OPEN</span>';
-    var si=d.bug_status==='solved'&&d.solved_by?'<div class="small text-muted mt-1">By '+escapeHtml(d.solved_by)+(d.solved_at?' at '+d.solved_at:'')+'</div>':'';
-    var ni=d.bug_notes?'<div class="alert alert-light small mt-1">'+escapeHtml(d.bug_notes)+'</div>':'';
-    return '<div class="row"><div class="col-4 mb-2"><div class="form-label">Datetime</div><div class="fw-bold">'+(d.datetime||'N/A')+'</div></div><div class="col-4 mb-2"><div class="form-label">Environment</div><div class="fw-bold">'+(d.environment||'N/A')+'</div></div><div class="col-4 mb-2"><div class="form-label">Level</div><div><span class="badge level-'+d.level+'">'+(d.level||'N/A')+'</span></div></div></div><div class="row"><div class="col-4 mb-2"><div class="form-label">Exception Type</div><div class="fw-bold text-danger">'+(d.exception_type||'N/A')+'</div></div>'+(ec||'<div class="col-4 mb-2"><div class="form-label">Exception Code</div><div class="fw-bold">'+(d.exception_code||'N/A')+'</div></div>')+u+'</div><div class="row"><div class="col-4 mb-2"><div class="form-label">Status</div><div>'+sb+si+ni+'</div></div></div><div class="mb-2"><div class="form-label"><i data-feather="map-pin" style="width:12px;height:12px"></i> Location</div><div><code class="text-primary">'+(d.file||'N/A')+':'+(d.line||'')+'</code></div></div>'+ctx+'<div class="mb-2"><div class="form-label"><i data-feather="message-circle" style="width:12px;height:12px"></i> Message</div><div class="alert alert-danger">'+escapeHtml(d.message||'N/A')+'</div></div>'+s;
+    // Helper to build a label-value field
+    function field(label, icon, value, cls){
+      return '<div class="detail-field"><div class="detail-label"><i data-feather="'+icon+'" style="width:13px;height:13px"></i> '+label+'</div><div class="detail-value '+(cls||'')+'">'+value+'</div></div>';
+    }
+
+    // Header: level badge + datetime + environment
+    var header = '<div class="detail-header">'
+      + '<span class="badge level-'+d.level+'" style="font-size:.85rem;padding:.4rem .8rem">'+d.level+'</span>'
+      + '<div class="detail-header-meta">'
+      + '<span class="detail-header-dt">'+escapeHtml(d.datetime||'N/A')+'</span>'
+      + '<span class="detail-header-env">'+escapeHtml(d.environment||'N/A')+'</span>'
+      + '</div></div>';
+
+    // Info grid
+    var info = '<div class="detail-grid">'
+      + field('Exception', 'alert-circle', '<span class="text-danger fw-bold">'+escapeHtml(d.exception_type||'N/A')+'</span>')
+      + (d.error_code ? field('Error Code', 'tag', '<code class="text-danger">'+escapeHtml(d.error_code)+'</code>') : '')
+      + field('Location', 'map-pin', '<code class="text-primary">'+escapeHtml(d.file||'N/A')+':'+escapeHtml(d.line||'')+'</code>')
+      + (d.user_id ? field('User', 'user', '<span class="badge badge-primary">'+escapeHtml(d.user_name||'Unknown')+' <span class="text-muted">ID: '+d.user_id+'</span></span>') : '')
+      + '</div>';
+
+    // Context
+    var ctx = '';
+    if(d.context_method || d.context_url){
+      ctx = '<div class="detail-section">'
+        + '<div class="detail-label"><i data-feather="globe" style="width:13px;height:13px"></i> Request Context</div>'
+        + '<code class="detail-context-code">'+escapeHtml((d.context_method||'')+(d.context_method&&d.context_url?' ':'')+(d.context_url||''))+'</code>'
+        + '</div>';
+    }
+
+    // Message
+    var msg = '<div class="detail-section">'
+      + '<div class="detail-label"><i data-feather="message-circle" style="width:13px;height:13px"></i> Message</div>'
+      + '<pre class="detail-message">'+escapeHtml(d.message||'N/A')+'</pre>'
+      + '</div>';
+
+    // Bug status
+    var statusColor = d.bug_status==='solved'?'success':d.bug_status==='partial'?'warning':'danger';
+    var statusLabel = d.bug_status==='solved'?'SOLVED':d.bug_status==='partial'?'PARTIAL':'OPEN';
+    var statusHtml = '<div class="detail-section">'
+      + '<div class="detail-label"><i data-feather="check-square" style="width:13px;height:13px"></i> Bug Status</div>'
+      + '<div><span class="badge badge-'+statusColor+'" style="font-size:.8rem;padding:.35rem .7rem">'+statusLabel+'</span></div>'
+      + (d.solved_by ? '<div class="detail-meta">Solved by '+escapeHtml(d.solved_by)+(d.solved_at ? ' at '+escapeHtml(d.solved_at) : '')+'</div>' : '')
+      + (d.bug_notes ? '<div class="detail-notes">'+escapeHtml(d.bug_notes)+'</div>' : '')
+      + '</div>';
+
+    // Stacktrace
+    var stack = '';
+    if(d.stacktrace && d.stacktrace.length){
+      stack = '<div class="detail-section">'
+        + '<div class="detail-label"><i data-feather="layers" style="width:13px;height:13px"></i> Stack Trace <span class="text-muted">('+d.stacktrace.length+' frames)</span></div>'
+        + '<div class="stacktrace">';
+      d.stacktrace.forEach(function(t){
+        stack += '<div class="stacktrace-line"><span class="stacktrace-idx">#'+t.index+'</span> '+escapeHtml(t.trace)+'</div>';
+      });
+      stack += '</div></div>';
+    }
+
+    return '<div class="detail-modal">'+header+info+ctx+msg+statusHtml+stack+'</div>';
   }
 });
 </script>
