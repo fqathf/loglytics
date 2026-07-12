@@ -143,7 +143,7 @@ $(document).ready(function(){
   function bulkToggle(st){
     if(!sel.length)return;
     Swal.fire({title:'Change Status',text:'Mark '+sel.length+' occurrence(s) as '+st+'?',icon:'question',input:'textarea',inputLabel:'Notes (optional)',inputPlaceholder:'Notes...',inputAttributes:{maxlength:1000},showCancelButton:true,confirmButtonColor:st==='solved'?'#22c55e':'#ef4444',confirmButtonText:st==='solved'?'Set Solved!':'Set Open!',cancelButtonText:'Cancel'}).then(function(r){
-      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.bulk-toggle-bug-status") }}',method:'POST',data:{log_hashes:sel,status:st,notes:r.value||null,exception_type:'{{ $exceptionType }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');sel=[];$('#chkAll').prop('checked',false);tbl.ajax.reload(null,false);updateBulk();setTimeout(function(){location.reload()},800)}else{showToast(res.message||'Failed','error')}},error:function(){showToast('Error','error')}})}
+      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.bulk-toggle-bug-status") }}',method:'POST',data:{log_hashes:sel,status:st,notes:r.value||null,exception_type:'{{ $exceptionType }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');sel=[];$('#chkAll').prop('checked',false);tbl.ajax.reload(null,false);updateBulk();location.reload()}else{showToast(res.message||'Failed','error')}},error:function(){showToast('Error','error')}})}
     });
   }
 
@@ -153,7 +153,7 @@ $(document).ready(function(){
     var hashes=hashesStr.split(',').filter(function(h){return h.length>0});
     var count=hashes.length;
     Swal.fire({title:'Change Status',text:'Mark '+count+' occurrence'+(count>1?'s':'')+' as '+nw+'?',icon:'question',input:'textarea',inputLabel:'Notes (optional)',inputPlaceholder:'Notes...',inputAttributes:{maxlength:1000},showCancelButton:true,confirmButtonColor:nw==='solved'?'#22c55e':'#ef4444',confirmButtonText:nw==='solved'?'Set Solved!':'Set Open!',cancelButtonText:'Cancel'}).then(function(r){
-      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.bulk-toggle-bug-status") }}',method:'POST',data:{log_hashes:hashes,status:nw,notes:r.value||null,exception_type:'{{ $exceptionType }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');tbl.ajax.reload(null,false);setTimeout(function(){location.reload()},800)}else{showToast(res.message||'Failed','error')}},error:function(){showToast('Error','error')}})}
+      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.bulk-toggle-bug-status") }}',method:'POST',data:{log_hashes:hashes,status:nw,notes:r.value||null,exception_type:'{{ $exceptionType }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');tbl.ajax.reload(null,false);location.reload()}else{showToast(res.message||'Failed','error')}},error:function(){showToast('Error','error')}})}
     });
   });
 

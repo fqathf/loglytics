@@ -233,7 +233,7 @@ $(document).ready(function(){
 
   $('#btnArchive').on('click',function(){
     Swal.fire({title:'Archive Log?',text:'This will archive the current log file.',icon:'warning',showCancelButton:true,confirmButtonColor:'#ef4444',cancelButtonColor:'#6b7280',confirmButtonText:'Yes, Archive!',cancelButtonText:'Cancel'}).then(function(r){
-      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.archive") }}',method:'POST',data:{file:'{{ $currentFile }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');setTimeout(function(){location.reload()},1000)}else{showToast(res.message,'error')}},error:function(){showToast('Failed to archive.','error')}})}
+      if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.archive") }}',method:'POST',data:{file:'{{ $currentFile }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');location.reload()}else{showToast(res.message,'error')}},error:function(){showToast('Failed to archive.','error')}})}
     });
   });
 });
