@@ -157,21 +157,29 @@ class LogViewerController extends Controller
         
         $logErrors = $this->logViewerService->getErrorsByType($filename, $exceptionType);
         
-        // Group identical occurrences by datetime+level+message+file+line
+        // Group by level+message+file+line (NOT datetime — same error at different times = 1 group)
         $grouped = $logErrors->groupBy(function ($item) {
-            return $item['datetime'] . '|' . $item['level'] . '|' . $item['message'] . '|' . ($item['file'] ?? '') . '|' . ($item['line'] ?? '');
+            return $item['level'] . '|' . $item['message'] . '|' . ($item['file'] ?? '') . '|' . ($item['line'] ?? '');
         });
         
         $data = $grouped->values()->map(function ($items, $index) use ($filename) {
+            // Sort by datetime DESC so latest is first
+            $items = $items->sortByDesc('datetime')->values();
             $first = $items->first();
             $occurrenceCount = $items->count();
             
+            // Latest and earliest datetime
+            $latestDatetime = $items->first()['datetime'] ?? '';
+            $earliestDatetime = $items->last()['datetime'] ?? '';
+            $datetimeDisplay = $occurrenceCount > 1
+                ? $latestDatetime . ' → ' . $earliestDatetime
+                : $latestDatetime;
+            
             // Unique users
             $userNames = $items->pluck('user_name')->filter()->unique()->values();
-            $userIds = $items->pluck('user_id')->filter()->unique()->values();
             $userCount = $userNames->count();
             
-            // Aggregate status: solved if ALL are solved
+            // Aggregate status
             $allSolved = $items->every('bug_status', 'solved');
             $anySolved = $items->contains('bug_status', 'solved');
             $bugStatus = $allSolved ? 'solved' : ($anySolved ? 'partial' : 'open');
@@ -184,7 +192,7 @@ class LogViewerController extends Controller
             
             return [
                 'no' => $index + 1,
-                'datetime' => $first['datetime'],
+                'datetime' => $datetimeDisplay,
                 'level' => $first['level'],
                 'message' => \Illuminate\Support\Str::limit($first['message'], 150),
                 'file' => $first['file'] ? basename($first['file']) . ':' . $first['line'] : 'N/A',
@@ -197,7 +205,7 @@ class LogViewerController extends Controller
                 'solved_at' => $solvedEntry ? ($solvedEntry['solved_at'] ?? null) : null,
                 'bug_notes' => $solvedEntry ? ($solvedEntry['bug_notes'] ?? null) : null,
                 'hashes' => $hashes,
-                'hash' => $first['hash'], // primary hash for detail view
+                'hash' => $first['hash'],
                 'action' => route('loglytics.show', [
                     'file' => $filename,
                     'hash' => $first['hash']
