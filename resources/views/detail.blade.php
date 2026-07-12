@@ -76,9 +76,10 @@
             <th>Datetime</th>
             <th class="text-center">Level</th>
             <th class="text-center">Error Code</th>
-            <th>User</th>
+            <th class="text-center">Users</th>
             <th>Message</th>
             <th>Location</th>
+            <th class="text-center">Occurs</th>
             <th class="text-center">Status</th>
             <th class="text-center">Action</th>
           </tr>
@@ -97,15 +98,16 @@ $(document).ready(function(){
   var tbl=$('#tblDetail').DataTable({
     ajax:{url:'{{ route("loglytics.get-detail") }}',data:{file:curFile,exception:exB64}},
     columns:[
-      {data:null,orderable:false,searchable:false,className:'text-center',width:'40px',render:function(d,t,r){var c=sel.indexOf(r.hash)!==-1?'checked':'';return '<input type="checkbox" class="chk-row" data-hash="'+r.hash+'" '+c+'>'}},
+      {data:null,orderable:false,searchable:false,className:'text-center',width:'40px',render:function(d,t,r){var hashes=r.hashes||[];var c=hashes.some(function(h){return sel.indexOf(h)!==-1});return '<input type="checkbox" class="chk-row" data-hashes="'+hashes.join(',')+'" '+c?'checked':''+'>'}},
       {data:'no',className:'text-center',width:'5%'},
       {data:'datetime'},
       {data:'level',className:'text-center',render:function(d){return '<span class="badge level-'+d+'">'+d+'</span>'}},
       {data:'error_code',className:'text-center',render:function(d){return d?'<code class="text-danger">'+escapeHtml(d)+'</code>':'<span class="text-muted small">-</span>'}},
-      {data:'user_name',render:function(d,t,r){return d?'<span class="badge badge-primary" style="font-weight:400" title="ID: '+(r.user_id||'-')+'"><i data-feather="user" style="width:11px;height:11px"></i> '+escapeHtml(d)+'</span>':'<span class="text-muted small">-</span>'}},
+      {data:'user_names',className:'text-center',render:function(d,t,r){var uc=r.user_count||0;if(uc===0)return '<span class="text-muted small">-</span>';var icon=uc>1?'<i data-feather="users" style="width:11px;height:11px" class="me-1"></i>':'<i data-feather="user" style="width:11px;height:11px" class="me-1"></i>';return '<span class="badge badge-primary" style="font-weight:400" title="'+escapeHtml(d)+'">'+icon+uc+' user'+(uc>1?'s':'')+'</span>'}},
       {data:'message',width:'25%',render:function(d){var e=escapeHtml(d||'N/A');return '<div style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+e+'"><span class="small">'+e+'</span></div>'}},
       {data:'file',render:function(d){return '<code class="text-primary">'+escapeHtml(d||'N/A')+'</code>'}},
-      {data:'bug_status',className:'text-center',render:function(d,t,r){var cls=d==='solved'?'status-solved':'status-open';var lbl=d==='solved'?'SOLVED':'OPEN';var tip='';if(d==='solved'&&r.solved_by)tip='title="By '+escapeHtml(r.solved_by)+(r.solved_at?' at '+r.solved_at:'')+'"';return '<span class="badge badge-clickable '+cls+'" data-hash="'+r.hash+'" data-status="'+d+'" '+tip+'>'+lbl+'</span>'}},
+      {data:'occurrence_count',className:'text-center',render:function(d){return '<span class="badge badge-lg '+(d>1?'badge-warning':'badge-secondary')+'">'+d+'x</span>'}},
+      {data:'bug_status',className:'text-center',render:function(d,t,r){var cls=d==='solved'?'status-solved':d==='partial'?'badge-warning':'status-open';var lbl=d==='solved'?'SOLVED':d==='partial'?'PARTIAL':'OPEN';var tip='';if(d==='solved'&&r.solved_by)tip='title="By '+escapeHtml(r.solved_by)+(r.solved_at?' at '+r.solved_at:'')+'"';return '<span class="badge badge-clickable '+cls+'" data-hash="'+r.hash+'" data-status="'+d+'" '+tip+'>'+lbl+'</span>'}},
       {data:null,orderable:false,className:'text-center',render:function(d,t,r){return '<button class="btn btn-sm btn-outline btn-detail" data-hash="'+r.hash+'"><i data-feather="eye" style="width:14px;height:14px"></i></button>'}}
     ],
     order:[[2,'desc']],
@@ -127,12 +129,12 @@ $(document).ready(function(){
   });
 
   // Select All
-  $('#chkAll').on('change',function(){var c=this.checked;$('.chk-row').each(function(){this.checked=c;var h=$(this).data('hash');if(c){if(sel.indexOf(h)===-1)sel.push(h)}else{sel=sel.filter(function(x){return x!==h})}});updateBulk()});
+  $('#chkAll').on('change',function(){var c=this.checked;$('.chk-row').each(function(){this.checked=c;var h=$(this).data('hashes').split(',');if(c){h.forEach(function(x){if(sel.indexOf(x)===-1)sel.push(x)})}else{sel=sel.filter(function(x){return h.indexOf(x)===-1})}});updateBulk()});
 
   // Row checkbox
-  $(document).on('change','.chk-row',function(){var h=$(this).data('hash');if(this.checked){if(sel.indexOf(h)===-1)sel.push(h)}else{sel=sel.filter(function(x){return x!==h})}updateBulk();$('#chkAll').prop('checked',$('.chk-row').length===$('.chk-row:checked').length)});
+  $(document).on('change','.chk-row',function(){var h=$(this).data('hashes').split(',');if(this.checked){h.forEach(function(x){if(sel.indexOf(x)===-1)sel.push(x)})}else{sel=sel.filter(function(x){return h.indexOf(x)===-1})}updateBulk();$('#chkAll').prop('checked',$('.chk-row').length===$('.chk-row:checked').length)});
 
-  function updateBulk(){if(sel.length>0){$('#bulkToolbar').show();$('#selCount').text(sel.length);feather.replace()}else{$('#bulkToolbar').hide()}}
+  function updateBulk(){if(sel.length>0){$('#bulkToolbar').show();$('#selCount').text(sel.length+' occurrence'+(sel.length>1?'s':''));feather.replace()}else{$('#bulkToolbar').hide()}}
 
   $('#btnDeselect').on('click',function(){sel=[];$('.chk-row').prop('checked',false);$('#chkAll').prop('checked',false);updateBulk()});
   $('#btnBulkSolved').on('click',function(){bulkToggle('solved')});
@@ -140,7 +142,7 @@ $(document).ready(function(){
 
   function bulkToggle(st){
     if(!sel.length)return;
-    Swal.fire({title:'Change Status',text:'Mark '+sel.length+' logs as '+st+'?',icon:'question',input:'textarea',inputLabel:'Notes (optional)',inputPlaceholder:'Notes...',inputAttributes:{maxlength:1000},showCancelButton:true,confirmButtonColor:st==='solved'?'#22c55e':'#ef4444',confirmButtonText:st==='solved'?'Set Solved!':'Set Open!',cancelButtonText:'Cancel'}).then(function(r){
+    Swal.fire({title:'Change Status',text:'Mark '+sel.length+' occurrence(s) as '+st+'?',icon:'question',input:'textarea',inputLabel:'Notes (optional)',inputPlaceholder:'Notes...',inputAttributes:{maxlength:1000},showCancelButton:true,confirmButtonColor:st==='solved'?'#22c55e':'#ef4444',confirmButtonText:st==='solved'?'Set Solved!':'Set Open!',cancelButtonText:'Cancel'}).then(function(r){
       if(r.isConfirmed){$.ajax({url:'{{ route("loglytics.bulk-toggle-bug-status") }}',method:'POST',data:{log_hashes:sel,status:st,notes:r.value||null,exception_type:'{{ $exceptionType }}',_token:'{{ csrf_token() }}'},success:function(res){if(res.success){showToast(res.message,'success');sel=[];$('#chkAll').prop('checked',false);tbl.ajax.reload(null,false);updateBulk();setTimeout(function(){location.reload()},800)}else{showToast(res.message||'Failed','error')}},error:function(){showToast('Error','error')}})}
     });
   }

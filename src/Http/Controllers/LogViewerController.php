@@ -157,29 +157,55 @@ class LogViewerController extends Controller
         
         $logErrors = $this->logViewerService->getErrorsByType($filename, $exceptionType);
         
-        $data = $logErrors->map(function ($item, $index) use ($filename) {
-            return [
-                'no' => $index + 1,
-                'datetime' => $item['datetime'],
-                'level' => $item['level'],
-                'message' => \Illuminate\Support\Str::limit($item['message'], 150),
-                'file' => $item['file'] ? basename($item['file']) . ':' . $item['line'] : 'N/A',
-                'hash' => $item['hash'],
-                'error_code' => $item['error_code'] ?? null,
-                'user_name' => $item['user_name'] ?? null,
-                'user_id' => $item['user_id'] ?? null,
-                'bug_status' => $item['bug_status'] ?? 'open',
-                'solved_by' => $item['solved_by'] ?? null,
-                'solved_at' => $item['solved_at'] ?? null,
-                'bug_notes' => $item['bug_notes'] ?? null,
-                'action' => route('loglytics.show', [
-                    'file' => $filename,
-                    'hash' => $item['hash']
-                ]),
-            ];
+        // Group identical occurrences by datetime+level+message+file+line
+        $grouped = $logErrors->groupBy(function ($item) {
+            return $item['datetime'] . '|' . $item['level'] . '|' . $item['message'] . '|' . ($item['file'] ?? '') . '|' . ($item['line'] ?? '');
         });
         
-        return response()->json(['data' => $data->values()]);
+        $data = $grouped->map(function ($items, $index) use ($filename) {
+            $first = $items->first();
+            $occurrenceCount = $items->count();
+            
+            // Unique users
+            $userNames = $items->pluck('user_name')->filter()->unique()->values();
+            $userIds = $items->pluck('user_id')->filter()->unique()->values();
+            $userCount = $userNames->count();
+            
+            // Aggregate status: solved if ALL are solved
+            $allSolved = $items->every('bug_status', 'solved');
+            $anySolved = $items->contains('bug_status', 'solved');
+            $bugStatus = $allSolved ? 'solved' : ($anySolved ? 'partial' : 'open');
+            
+            // Collect all hashes for bulk operations
+            $hashes = $items->pluck('hash')->values();
+            
+            // Solved info from first solved entry
+            $solvedEntry = $items->firstWhere('bug_status', 'solved');
+            
+            return [
+                'no' => $index + 1,
+                'datetime' => $first['datetime'],
+                'level' => $first['level'],
+                'message' => \Illuminate\Support\Str::limit($first['message'], 150),
+                'file' => $first['file'] ? basename($first['file']) . ':' . $first['line'] : 'N/A',
+                'error_code' => $first['error_code'] ?? null,
+                'occurrence_count' => $occurrenceCount,
+                'user_count' => $userCount,
+                'user_names' => $userNames->implode(', '),
+                'bug_status' => $bugStatus,
+                'solved_by' => $solvedEntry ? ($solvedEntry['solved_by'] ?? null) : null,
+                'solved_at' => $solvedEntry ? ($solvedEntry['solved_at'] ?? null) : null,
+                'bug_notes' => $solvedEntry ? ($solvedEntry['bug_notes'] ?? null) : null,
+                'hashes' => $hashes,
+                'hash' => $first['hash'], // primary hash for detail view
+                'action' => route('loglytics.show', [
+                    'file' => $filename,
+                    'hash' => $first['hash']
+                ]),
+            ];
+        })->values();
+        
+        return response()->json(['data' => $data]);
     }
 
     public function show(Request $request): View|JsonResponse
