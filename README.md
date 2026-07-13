@@ -22,7 +22,7 @@ A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. 
 - **Standalone UI** — Bootstrap 5 + Feather Icons via CDN, no conflicts with your admin panel
 - **Configurable Authorization** — Gate-based or allow-list authorization
 - **Rate Limiting** — Built-in rate limiting on write operations
-- **Supports Laravel 9, 10, 11**
+- **Supports Laravel 10, 11**
 
 ## Requirements
 

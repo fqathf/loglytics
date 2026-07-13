@@ -4,6 +4,8 @@ All notable changes to `fqathf/loglytics` will be documented in this file.
 
 ## [1.0.0] - 2026-07-10
 
+> **Note:** Laravel 9 and PHP 8.0 support dropped due to security advisories blocking `laravel/framework ^9.0` via Composer, and `symfony/http-foundation` (transitive dependency) requiring PHP ^8.1.
+
 ### Added
 - Crashlytics-style error grouping by exception type
 - Bug status tracking (open/solved) with bulk actions
@@ -20,7 +22,7 @@ All notable changes to `fqathf/loglytics` will be documented in this file.
 - Log parsing cache for better performance
 - Standalone UI (Bootstrap 5 + Feather Icons via CDN)
 - Publishable config, views, and migrations
-- Support for Laravel 9, 10, and 11
+- Support for Laravel 10 and 11
 - Configurable User model with UUID/integer/bigInteger support
 
 ### Security
