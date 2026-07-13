@@ -7,7 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -285,7 +285,7 @@ class LogViewerController extends Controller
         return response()->json($statistics);
     }
 
-    public function export(Request $request): Response
+    public function export(Request $request): StreamedResponse
     {
         $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
         list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
@@ -349,7 +349,7 @@ class LogViewerController extends Controller
                 : 'Occurrence reverted to Open.',
             'data' => [
                 'status' => $bugStatus->status,
-                'solved_by' => $bugStatus->solvedBy ? $bugStatus->solvedBy->name : null,
+                'solved_by' => $bugStatus->solvedBy?->getAttribute('name'),
                 'solved_at' => optional($bugStatus->solved_at)->format('Y-m-d H:i:s'),
             ],
         ]);

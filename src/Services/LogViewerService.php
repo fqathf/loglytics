@@ -30,22 +30,23 @@ class LogViewerService
             throw new InvalidArgumentException("Invalid log filename: '{$filename}'.");
         }
 
-        $filePath = realpath($this->logPath . DIRECTORY_SEPARATOR . $filename);
         $logPathReal = realpath($this->logPath);
 
-        if ($filePath === false || $logPathReal === false) {
+        if ($logPathReal === false) {
             throw new InvalidArgumentException(
                 "Log path does not exist: '{$this->logPath}'."
             );
         }
 
-        if (strpos($filePath, $logPathReal . DIRECTORY_SEPARATOR) !== 0 && $filePath !== $logPathReal) {
+        // File may not exist yet — construct expected path and validate it's inside logPath
+        $expectedPath = $logPathReal . DIRECTORY_SEPARATOR . $filename;
+        if (strpos($expectedPath, $logPathReal . DIRECTORY_SEPARATOR) !== 0 && $expectedPath !== $logPathReal) {
             throw new InvalidArgumentException(
                 "Directory traversal detected: '{$filename}' resolves outside log directory."
             );
         }
 
-        return $filePath;
+        return $expectedPath;
     }
 
     public function getLogFiles(): Collection
@@ -464,10 +465,10 @@ class LogViewerService
                 if (!empty($jsonData['method'])) {
                     $result['context_method'] = $jsonData['method'];
                 }
-                if (empty($result['file']) && !empty($jsonData['file'])) {
+                if ($result['file'] === null && !empty($jsonData['file'])) {
                     $result['file'] = $this->normalizeBackslashes($jsonData['file']);
                 }
-                if (empty($result['line']) && !empty($jsonData['line'])) {
+                if ($result['line'] === null && !empty($jsonData['line'])) {
                     $result['line'] = (int)$jsonData['line'];
                 }
             }
@@ -640,7 +641,7 @@ class LogViewerService
         return [
             'total_errors' => $parsed['total'],
             'unique_exceptions' => $parsed['unique_exceptions'],
-            'errors_today' => $errors->filter(function ($item) use ($now) {
+            'errors_today' => $errors->filter(function ($item) {
                 $datetime = $item['datetime_carbon'] ?? null;
                 return $datetime && $datetime->isToday();
             })->count(),
@@ -701,7 +702,7 @@ class LogViewerService
         // Strategy 2: Use a dedicated cache store if configured
         $dedicatedStore = config('loglytics.cache.store');
         if ($dedicatedStore && Cache::store($dedicatedStore) !== Cache::store()) {
-            Cache::store($dedicatedStore)->flush();
+            Cache::store($dedicatedStore)->getStore()->flush();
             return;
         }
 

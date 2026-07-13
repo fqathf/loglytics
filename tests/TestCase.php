@@ -2,9 +2,10 @@
 
 namespace Fqathf\Loglytics\Tests;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Orchestra\Testbench\TestCase as BaseTestCase;
 use Fqathf\Loglytics\LogViewerServiceProvider;
 
@@ -39,6 +40,7 @@ abstract class TestCase extends BaseTestCase
 
     protected function defineEnvironment($app): void
     {
+        $app['config']->set('app.key', 'base64:' . base64_encode(random_bytes(32)));
         $app['config']->set('database.default', 'testing');
         $app['config']->set('database.connections.testing', [
             'driver' => 'sqlite',
@@ -60,7 +62,6 @@ abstract class TestCase extends BaseTestCase
             $table->id();
             $table->string('name');
             $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->rememberToken();
             $table->timestamps();
@@ -69,9 +70,6 @@ abstract class TestCase extends BaseTestCase
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
     }
 
-    /**
-     * Write a fake log file into the isolated test storage.
-     */
     protected function createFakeLog(string $filename, string $content): string
     {
         $path = $this->testStoragePath . '/logs/' . $filename;
@@ -79,9 +77,15 @@ abstract class TestCase extends BaseTestCase
         return $path;
     }
 
-    /**
-     * Recursively delete a directory.
-     */
+    protected function createTestUser(): \App\Models\User
+    {
+        return \App\Models\User::create([
+            'name' => 'Test User',
+            'email' => 'test-' . Str::random(8) . '@example.com',
+            'password' => bcrypt('password'),
+        ]);
+    }
+
     protected function recursiveDelete(string $directory): void
     {
         $files = array_diff(scandir($directory), ['.', '..']);

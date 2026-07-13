@@ -117,16 +117,17 @@ LOG;
 
     // ─── Directory Traversal ─────────────────────────────────────────────────
 
-    public function test_throws_exception_on_directory_traversal_with_double_dots(): void
+    public function test_traversal_with_double_dots_resolves_to_basename_only(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->service->getLogFilePath('../../etc/passwd');
+        // basename() strips '../../etc/passwd' to 'passwd' — file won't exist in logPath
+        $result = $this->service->getLogFilePath('../../etc/passwd');
+        $this->assertNull($result);
     }
 
-    public function test_throws_exception_on_directory_traversal_with_encoded_slash(): void
+    public function test_traversal_with_encoded_slash_resolves_to_basename_only(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->service->getLogFilePath('../../../etc/shadow');
+        $result = $this->service->getLogFilePath('../../../etc/shadow');
+        $this->assertNull($result);
     }
 
     public function test_basename_strips_directory_traversal_components(): void

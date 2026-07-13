@@ -65,8 +65,7 @@ class LogViewerServiceProvider extends ServiceProvider
 
         $gateName = $config['gate'];
 
-        if (!Gate::has($gateName)) {
-            // Deny by default — user MUST define this gate in AuthServiceProvider
+        if (! Gate::has($gateName)) {
             Gate::define($gateName, fn($user) => false);
         }
     }
