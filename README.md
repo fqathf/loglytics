@@ -26,9 +26,9 @@ A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. 
 
 ## Requirements
 
-- PHP ^8.0
-- Laravel ^9.0 | ^10.0 | ^11.0
-- SQLite or MySQL/PostgreSQL (for bug status tracking)
+- **PHP** ^8.1
+- **Laravel** ^10.0 | ^11.0
+- **SQLite or MySQL/PostgreSQL** (for bug status tracking)
 
 ## Installation
 

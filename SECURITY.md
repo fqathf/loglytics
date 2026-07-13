@@ -7,6 +7,8 @@
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
+**Requirements:** PHP ^8.1, Laravel ^10.0 | ^11.0
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability within Loglytics, please report it through [GitHub Security Advisories](https://github.com/fqathf/loglytics/security/advisories/new). **Do not open a public issue.**
