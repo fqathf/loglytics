@@ -1,5 +1,11 @@
 # Loglytics
 
+<!-- placeholder, update setelah publish ke packagist -->
+[![Latest Stable Version](https://img.shields.io/packagist/v/fqathf/loglytics?label=stable&style=flat-square)](https://packagist.org/packages/fqathf/loglytics)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/fqathf/loglytics/tests.yml?branch=master&label=tests&style=flat-square)](https://github.com/fqathf/loglytics/actions/workflows/tests.yml)
+[![License](https://img.shields.io/github/license/fqathf/loglytics?style=flat-square)](https://github.com/fqathf/loglytics/blob/master/LICENSE)
+[![PHP Version](https://img.shields.io/packagist/php-v/fqathf/loglytics?style=flat-square)](https://packagist.org/packages/fqathf/loglytics)
+
 A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. Parse, track, and manage your Laravel application logs with a beautiful standalone UI.
 
 ## Features
