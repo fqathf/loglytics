@@ -2,16 +2,19 @@
 
 namespace Fqathf\Loglytics\Http\Controllers;
 
-use Fqathf\Loglytics\Services\LogViewerService;
 use Carbon\Carbon;
+use Fqathf\Loglytics\Services\LogViewerService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class LogViewerController extends Controller
 {
@@ -20,68 +23,74 @@ class LogViewerController extends Controller
     public function __construct(LogViewerService $logViewerService)
     {
         $this->logViewerService = $logViewerService;
-        $this->authorizeAccess();
     }
 
     /**
-     * Check authorization before accessing log viewer.
+     * Sanitize filename to prevent path traversal and enforce allowed extensions.
      */
-    protected function authorizeAccess(): void
+    protected function sanitizeFilename(?string $filename): string
     {
-        $config = config('loglytics.authorization', []);
-        if (empty($config['enabled'])) return;
-
-        // Gate-based authorization
-        if (!empty($config['gate'])) {
-            $gateName = $config['gate'];
-            if (!Gate::forUser(Auth::user())->check($gateName)) {
-                abort(403, 'Unauthorized access to Log Viewer.');
-            }
-            return;
-        }
-
-        // Allow-list based authorization
-        if (!empty($config['allow_only'])) {
-            $userId = Auth::id();
-            if (!in_array($userId, $config['allow_only'])) {
-                abort(403, 'Unauthorized access to Log Viewer.');
-            }
-            return;
-        }
-    }
-
-    /**
-     * Sanitize filename — prevent path traversal.
-     * Only allow basename with whitelisted extensions.
-     */
-    protected function sanitizeFilename(string $filename): string
-    {
-        $filename = basename($filename);
+        $filename = basename((string) ($filename ?? 'laravel.log'));
         $allowed = config('loglytics.allowed_extensions', ['log']);
         $ext = pathinfo($filename, PATHINFO_EXTENSION);
-        if (!in_array($ext, $allowed)) {
-            $filename = 'laravel.log';
+
+        if ($filename === '' || $filename === '.' || $filename === '..' || !in_array($ext, $allowed, true)) {
+            return 'laravel.log';
         }
+
         return $filename;
+    }
+
+    /**
+     * Decode a base64-encoded exception type parameter safely.
+     */
+    protected function decodeExceptionParam(?string $encoded): string
+    {
+        if ($encoded === null || $encoded === '') {
+            return '';
+        }
+
+        $decoded = base64_decode($encoded, true);
+
+        return $decoded !== false ? trim($decoded) : '';
+    }
+
+    /**
+     * Normalize level query parameter against known PSR-3 levels.
+     */
+    protected function sanitizeLevel(?string $level): ?string
+    {
+        if ($level === null || trim($level) === '') {
+            return null;
+        }
+
+        $parts = array_values(array_filter(array_map(
+            fn (string $lvl) => strtoupper(trim($lvl)),
+            explode(',', $level)
+        )));
+
+        $valid = array_values(array_intersect($parts, LogViewerService::LOG_LEVELS));
+
+        return empty($valid) ? null : implode(',', $valid);
     }
 
     public function index(Request $request): View
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $level = $request->get('level');
-        
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        [$startDate, $endDate, $rangePreset] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+
         $logFiles = $this->logViewerService->getLogFiles();
-        $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate, $level);
         $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
-        
+        $statistics = $this->logViewerService->getStatisticsFromParsed($parsed, $startDate, $endDate);
+
         return view('loglytics::index', [
             'logFiles' => $logFiles,
             'currentFile' => $filename,
             'statistics' => $statistics,
             'errorSummary' => $parsed['summary'],
             'totalErrors' => $parsed['total'],
-            'uniqueExceptions' => $parsed['unique_exceptions'] ?? 0,
+            'uniqueExceptions' => $parsed['unique_exceptions'],
             'startDate' => $startDate,
             'endDate' => $endDate,
             'rangePreset' => $rangePreset,
@@ -91,53 +100,71 @@ class LogViewerController extends Controller
 
     public function getErrorSummary(Request $request): JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $level = $request->get('level');
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        [$startDate, $endDate, $rangePreset] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+
         $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
-        
-        $data = $parsed['summary']->map(function ($item, $index) use ($filename) {
+
+        $filterParams = array_filter([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'range_preset' => $rangePreset,
+            'level' => $level,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        $data = $parsed['summary']->map(function (array $item, int $index) use ($filename, $filterParams) {
             return [
                 'no' => $index + 1,
                 'exception_type' => $item['exception_type'],
                 'exception_short' => $item['exception_short'],
                 'count' => $item['count'],
                 'latest_occurrence' => $item['latest_occurrence'],
-                'latest_message' => \Illuminate\Support\Str::limit($item['latest_message'], 100),
+                'latest_message' => Str::limit((string) ($item['latest_message'] ?? ''), 100),
                 'severity' => $item['severity'],
                 'trend' => $item['trend'],
                 'solved_count' => $item['solved_count'],
                 'open_count' => $item['open_count'],
-                'action' => route('loglytics.detail', [
+                'action' => route('loglytics.detail', array_merge([
                     'file' => $filename,
-                    'exception' => base64_encode($item['exception_type'])
-                ]),
+                    'exception' => base64_encode((string) $item['exception_type']),
+                ], $filterParams)),
             ];
         });
-        
+
         return response()->json(['data' => $data->values()]);
     }
 
-    public function detail(Request $request): View|\Illuminate\Http\RedirectResponse
+    public function detail(Request $request): View|RedirectResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        $exceptionType = base64_decode($request->get('exception', ''));
-        
-        if (empty($exceptionType)) {
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        $exceptionType = $this->decodeExceptionParam($request->query('exception'));
+        [$startDate, $endDate, $rangePreset] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+
+        if ($exceptionType === '') {
             return redirect()->route('loglytics.index', ['file' => $filename]);
         }
-        
-        $logErrors = $this->logViewerService->getErrorsByType($filename, $exceptionType);
+
+        $logErrors = $this->logViewerService->getErrorsByType(
+            $filename,
+            $exceptionType,
+            null,
+            $startDate,
+            $endDate,
+            $level
+        );
         $logFiles = $this->logViewerService->getLogFiles();
-        
+
         $exceptionShort = class_basename($exceptionType);
-        if (empty($exceptionShort)) {
+        if ($exceptionShort === '') {
             $exceptionShort = $exceptionType;
         }
 
         $solvedCount = $logErrors->where('bug_status', 'solved')->count();
         $openCount = $logErrors->where('bug_status', 'open')->count();
-        
+        $availableLevels = $logErrors->pluck('level')->unique()->values()->all();
+
         return view('loglytics::detail', [
             'logFiles' => $logFiles,
             'currentFile' => $filename,
@@ -147,55 +174,66 @@ class LogViewerController extends Controller
             'totalOccurrences' => $logErrors->count(),
             'solvedCount' => $solvedCount,
             'openCount' => $openCount,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'rangePreset' => $rangePreset,
+            'currentLevel' => $level,
+            'availableLevels' => $availableLevels,
         ]);
     }
 
     public function getErrorDetail(Request $request): JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        $exceptionType = base64_decode($request->get('exception', ''));
-        
-        $logErrors = $this->logViewerService->getErrorsByType($filename, $exceptionType);
-        
-        // Group by level+message+file+line (NOT datetime — same error at different times = 1 group)
-        $grouped = $logErrors->groupBy(function ($item) {
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        $exceptionType = $this->decodeExceptionParam($request->query('exception'));
+        [$startDate, $endDate] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+
+        if ($exceptionType === '') {
+            return response()->json(['data' => []]);
+        }
+
+        $logErrors = $this->logViewerService->getErrorsByType(
+            $filename,
+            $exceptionType,
+            null,
+            $startDate,
+            $endDate,
+            $level
+        );
+
+        // Group by level + message + file + line (same error at different times = 1 group)
+        $grouped = $logErrors->groupBy(function (array $item) {
             return $item['level'] . '|' . $item['message'] . '|' . ($item['file'] ?? '') . '|' . ($item['line'] ?? '');
         });
-        
-        $data = $grouped->values()->map(function ($items, $index) use ($filename) {
-            // Sort by datetime DESC so latest is first
+
+        $data = $grouped->values()->map(function (Collection $items, int $index) use ($filename) {
             $items = $items->sortByDesc('datetime')->values();
             $first = $items->first();
             $occurrenceCount = $items->count();
-            
-            // Latest and earliest datetime
+
             $latestDatetime = $items->first()['datetime'] ?? '';
             $earliestDatetime = $items->last()['datetime'] ?? '';
             $datetimeDisplay = $occurrenceCount > 1
                 ? $latestDatetime . ' → ' . $earliestDatetime
                 : $latestDatetime;
-            
-            // Unique users
+
             $userNames = $items->pluck('user_name')->filter()->unique()->values();
             $userCount = $userNames->count();
-            
-            // Aggregate status
+
             $allSolved = $items->every('bug_status', 'solved');
             $anySolved = $items->contains('bug_status', 'solved');
             $bugStatus = $allSolved ? 'solved' : ($anySolved ? 'partial' : 'open');
-            
-            // Collect all hashes for bulk operations
-            $hashes = $items->pluck('hash')->values();
-            
-            // Solved info from first solved entry
+
+            $hashes = $items->pluck('hash')->unique()->values();
             $solvedEntry = $items->firstWhere('bug_status', 'solved');
-            
+
             return [
                 'no' => $index + 1,
                 'datetime' => $datetimeDisplay,
                 'level' => $first['level'],
-                'message' => \Illuminate\Support\Str::limit($first['message'], 150),
-                'file' => $first['file'] ? basename($first['file']) . ':' . $first['line'] : 'N/A',
+                'message' => Str::limit((string) ($first['message'] ?? ''), 150),
+                'file' => !empty($first['file']) ? basename((string) $first['file']) . ':' . ($first['line'] ?? '') : 'N/A',
                 'error_code' => $first['error_code'] ?? null,
                 'occurrence_count' => $occurrenceCount,
                 'user_count' => $userCount,
@@ -208,32 +246,34 @@ class LogViewerController extends Controller
                 'hash' => $first['hash'],
                 'action' => route('loglytics.show', [
                     'file' => $filename,
-                    'hash' => $first['hash']
+                    'hash' => $first['hash'],
                 ]),
             ];
         })->values();
-        
+
         return response()->json(['data' => $data]);
     }
 
     public function show(Request $request): View|JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        $hash = $request->get('hash', '');
-        
-        $logDetail = $this->logViewerService->getLogDetail($filename, $hash);
-        
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        $hash = (string) $request->query('hash', '');
+
+        $logDetail = $hash !== ''
+            ? $this->logViewerService->getLogDetail($filename, $hash)
+            : null;
+
         if (!$logDetail) {
-            if ($request->ajax()) {
+            if ($request->ajax() || $request->expectsJson()) {
                 return response()->json(['error' => 'Log entry not found'], 404);
             }
             abort(404, 'Log entry not found');
         }
-        
-        if ($request->ajax()) {
+
+        if ($request->ajax() || $request->expectsJson()) {
             return response()->json($logDetail);
         }
-        
+
         return view('loglytics::show', [
             'currentFile' => $filename,
             'logDetail' => $logDetail,
@@ -242,80 +282,92 @@ class LogViewerController extends Controller
 
     public function archive(Request $request): JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        
+        $filename = $this->sanitizeFilename($request->input('file', 'laravel.log'));
+
         if ($filename !== 'laravel.log') {
             return response()->json([
                 'success' => false,
                 'message' => 'Only laravel.log can be archived.',
             ], 400);
         }
-        
+
         $result = $this->logViewerService->archiveLogFile();
-        
+
         if ($result['success']) {
             return response()->json($result);
         }
-        
+
         return response()->json($result, 500);
     }
 
     public function download(Request $request): BinaryFileResponse|JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
         $filePath = $this->logViewerService->getLogFilePath($filename);
-        
+
         if (!$filePath) {
             return response()->json([
                 'success' => false,
                 'message' => 'Log file not found.',
             ], 404);
         }
-        
+
         return response()->download($filePath, $filename);
     }
 
     public function statistics(Request $request): JsonResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $level = $request->get('level');
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        [$startDate, $endDate] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+
         $statistics = $this->logViewerService->getStatistics($filename, $startDate, $endDate, $level);
-        
+
         return response()->json($statistics);
     }
 
     public function export(Request $request): StreamedResponse
     {
-        $filename = $this->sanitizeFilename($request->get('file', 'laravel.log'));
-        list($startDate, $endDate, $rangePreset) = $this->resolveDatesFromPreset($request);
-        $level = $request->get('level');
-        $maxRows = config('loglytics.export.max_rows', 5000);
-        $delimiter = config('loglytics.export.delimiter', ',');
+        $filename = $this->sanitizeFilename($request->query('file', 'laravel.log'));
+        [$startDate, $endDate] = $this->resolveDatesFromPreset($request);
+        $level = $this->sanitizeLevel($request->query('level'));
+        $maxRows = max(1, (int) config('loglytics.export.max_rows', 5000));
+        $delimiter = (string) config('loglytics.export.delimiter', ',');
 
         $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
         $entries = $parsed['errors']->flatten(1)->take($maxRows);
 
         $headers = [
-            'Content-Type' => 'text/csv',
+            'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="loglytics-export-' . date('Ymd-His') . '.csv"',
         ];
 
-        $callback = function () use ($entries, $delimiter) {
+        $callback = function () use ($entries, $delimiter): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Datetime', 'Level', 'Exception Type', 'Message', 'File', 'Line', 'Error Code', 'User ID', 'Status'], $delimiter);
+            if ($handle === false) {
+                return;
+            }
+
+            // UTF-8 BOM for clean Excel compatibility
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv(
+                $handle,
+                ['Datetime', 'Level', 'Exception Type', 'Message', 'File', 'Line', 'Error Code', 'User ID', 'Status'],
+                $delimiter
+            );
 
             foreach ($entries as $entry) {
                 fputcsv($handle, [
-                    $entry['datetime'] ?? '',
-                    $entry['level'] ?? '',
-                    $entry['exception_type'] ?? '',
-                    $entry['message'] ?? '',
-                    $entry['file'] ?? '',
-                    $entry['line'] ?? '',
-                    $entry['error_code'] ?? '',
-                    $entry['user_id'] ?? '',
-                    $entry['bug_status'] ?? 'open',
+                    $this->sanitizeCsvCell($entry['datetime'] ?? ''),
+                    $this->sanitizeCsvCell($entry['level'] ?? ''),
+                    $this->sanitizeCsvCell($entry['exception_type'] ?? ''),
+                    $this->sanitizeCsvCell($entry['message'] ?? ''),
+                    $this->sanitizeCsvCell($entry['file'] ?? ''),
+                    $this->sanitizeCsvCell($entry['line'] ?? ''),
+                    $this->sanitizeCsvCell($entry['error_code'] ?? ''),
+                    $this->sanitizeCsvCell($entry['user_id'] ?? ''),
+                    $this->sanitizeCsvCell($entry['bug_status'] ?? 'open'),
                 ], $delimiter);
             }
 
@@ -325,112 +377,157 @@ class LogViewerController extends Controller
         return response()->stream($callback, 200, $headers);
     }
 
+    /**
+     * Neutralize spreadsheet formula injection (CWE-1236) in exported CSV cells.
+     */
+    protected function sanitizeCsvCell(mixed $value): string
+    {
+        $str = (string) ($value ?? '');
+
+        if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str) === 1) {
+            return "'" . $str;
+        }
+
+        return $str;
+    }
+
     public function toggleBugStatus(Request $request): JsonResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'log_hash' => 'required|string|size:64',
             'status' => 'required|in:open,solved',
             'notes' => 'nullable|string|max:1000',
             'exception_type' => 'nullable|string|max:500',
         ]);
 
-        $logHash = $request->input('log_hash');
-        $status = $request->input('status');
-        $notes = $request->input('notes');
-        $exceptionType = $request->input('exception_type');
+        /** @var int|string|null $userId */
         $userId = Auth::id();
 
-        $bugStatus = $this->logViewerService->toggleBugStatus($logHash, $status, $userId, $notes, $exceptionType);
+        $bugStatus = $this->logViewerService->toggleBugStatus(
+            $validated['log_hash'],
+            $validated['status'],
+            $userId,
+            $validated['notes'] ?? null,
+            $validated['exception_type'] ?? null
+        );
 
         return response()->json([
             'success' => true,
-            'message' => $status === 'solved' 
-                ? 'Occurrence marked as Solved.' 
+            'message' => $validated['status'] === 'solved'
+                ? 'Occurrence marked as Solved.'
                 : 'Occurrence reverted to Open.',
             'data' => [
                 'status' => $bugStatus->status,
                 'solved_by' => $bugStatus->solvedBy?->getAttribute('name'),
-                'solved_at' => optional($bugStatus->solved_at)->format('Y-m-d H:i:s'),
+                'solved_at' => $bugStatus->solved_at?->format('Y-m-d H:i:s'),
             ],
         ]);
     }
 
     public function bulkToggleBugStatus(Request $request): JsonResponse
     {
-        $request->validate([
-            'log_hashes' => 'required|array|min:1|max:100',
+        $validated = $request->validate([
+            'log_hashes' => 'required|array|min:1|max:500',
             'log_hashes.*' => 'required|string|size:64',
             'status' => 'required|in:open,solved',
             'notes' => 'nullable|string|max:1000',
             'exception_type' => 'nullable|string|max:500',
         ]);
 
-        $logHashes = $request->input('log_hashes');
-        $status = $request->input('status');
-        $notes = $request->input('notes');
-        $exceptionType = $request->input('exception_type');
+        /** @var int|string|null $userId */
         $userId = Auth::id();
-        $count = 0;
 
-        foreach ($logHashes as $logHash) {
-            $this->logViewerService->toggleBugStatus($logHash, $status, $userId, $notes, $exceptionType);
-            $count++;
-        }
+        $count = $this->logViewerService->bulkToggleBugStatus(
+            $validated['log_hashes'],
+            $validated['status'],
+            $userId,
+            $validated['notes'] ?? null,
+            $validated['exception_type'] ?? null
+        );
 
         return response()->json([
             'success' => true,
-            'message' => $count . ' log(s) ' . ($status === 'solved' ? 'set Solved' : 'set Open') . '.',
+            'message' => $count . ' log(s) ' . ($validated['status'] === 'solved' ? 'set Solved' : 'set Open') . '.',
             'count' => $count,
         ]);
     }
 
     /**
-     * Resolve start date, end date, and preset name from request.
+     * Resolve and safely validate start date, end date, and preset name from request.
+     *
+     * @return array{0: string|null, 1: string|null, 2: string}
      */
     protected function resolveDatesFromPreset(Request $request): array
     {
-        $rangePreset = $request->get('range_preset');
-        $startDate = $request->get('start_date');
-        $endDate = $request->get('end_date');
+        $rawPreset = $request->query('range_preset', '');
+        $rangePreset = is_string($rawPreset) ? $rawPreset : '';
+        $startDate = $this->sanitizeDateString($request->query('start_date'));
+        $endDate = $this->sanitizeDateString($request->query('end_date'));
 
-        if (!empty($rangePreset) && $rangePreset !== 'custom') {
+        if ($rangePreset !== '' && $rangePreset !== 'custom') {
             if ($rangePreset === 'all') {
                 $startDate = null;
                 $endDate = null;
             } else {
                 $now = Carbon::now();
-                $endDate = $now->format('Y-m-d');
-                
+
                 switch ($rangePreset) {
                     case '1d':
-                        $startDate = $now->format('Y-m-d');
+                        $startDate = $now->copy()->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     case '3d':
-                        $startDate = $now->subDays(2)->format('Y-m-d');
+                        $startDate = $now->copy()->subDays(2)->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     case '1w':
-                        $startDate = $now->subDays(6)->format('Y-m-d');
+                        $startDate = $now->copy()->subDays(6)->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     case '1m':
-                        $startDate = $now->subMonth()->addDay()->format('Y-m-d');
+                        $startDate = $now->copy()->subMonth()->addDay()->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     case '3m':
-                        $startDate = $now->subMonths(3)->addDay()->format('Y-m-d');
+                        $startDate = $now->copy()->subMonths(3)->addDay()->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     case '6m':
-                        $startDate = $now->subMonths(6)->addDay()->format('Y-m-d');
+                        $startDate = $now->copy()->subMonths(6)->addDay()->format('Y-m-d');
+                        $endDate = $now->format('Y-m-d');
                         break;
                     default:
-                        $rangePreset = 'custom';
+                        $rangePreset = ($startDate !== null || $endDate !== null) ? 'custom' : '';
                         break;
                 }
             }
-        } elseif (empty($rangePreset) && empty($startDate) && empty($endDate)) {
+        } elseif ($rangePreset === '' && $startDate === null && $endDate === null) {
             $rangePreset = '';
         } else {
-            $rangePreset = 'custom';
+            $rangePreset = ($startDate !== null || $endDate !== null) ? 'custom' : '';
+        }
+
+        // Swap if startDate is accidentally after endDate
+        if ($startDate !== null && $endDate !== null && $startDate > $endDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
         }
 
         return [$startDate, $endDate, $rangePreset];
+    }
+
+    /**
+     * Validate a date string and return normalized YYYY-MM-DD or null when invalid.
+     */
+    protected function sanitizeDateString(mixed $value): ?string
+    {
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value)->format('Y-m-d');
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 }
