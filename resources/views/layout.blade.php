@@ -6,11 +6,20 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Loglytics')</title>
+    <script>
+    (function(){
+        try{
+            var saved=localStorage.getItem('loglytics-theme');
+            var theme=saved||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+            document.documentElement.setAttribute('data-theme',theme);
+        }catch(e){}
+    })();
+    </script>
     <link href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" rel="stylesheet" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/feather-icons@4.29.2/dist/feather.min.js" crossorigin="anonymous"></script>
     <style>
 /* ========================================
-   Loglytics Pure CSS — Zero Dependencies
+   Loglytics Pure CSS — Zero Framework Deps
    ======================================== */
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -28,7 +37,7 @@
 }
 [data-theme="dark"]{
   --bg:#0f172a;--surface:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;
-  --nav-bg:#0f172a;--card-bg:#1e293b;--card-header-bg:#253349;--card-border:#334155;
+  --nav-bg:#020617;--card-bg:#1e293b;--card-header-bg:#253349;--card-border:#334155;
   --input-bg:#0f172a;--input-border:#475569;--input-text:#e2e8f0;
   --table-bg:#1e293b;--table-stripe:#253349;--table-header-bg:#253349;
   --code-bg:#0f172a;
@@ -111,7 +120,7 @@ td code{background:var(--code-bg);padding:.15rem .4rem;border-radius:4px;font-si
 .btn-outline-success{background:transparent;color:var(--success);border-color:var(--success)}
 .btn-outline-success:hover{background:var(--success);color:#fff}
 .btn-sm{padding:.3rem .65rem;font-size:.8rem}
-.btn-group{display:inline-flex;gap:0}
+.btn-group{display:inline-flex;gap:0;flex-wrap:wrap}
 .btn-group .btn{border-radius:0}
 .btn-group .btn:first-child{border-radius:6px 0 0 6px}
 .btn-group .btn:last-child{border-radius:0 6px 6px 0}
@@ -131,12 +140,22 @@ td code{background:var(--code-bg);padding:.15rem .4rem;border-radius:4px;font-si
 .badge-clickable{cursor:pointer;opacity:1;transition:opacity .15s}
 .badge-clickable:hover{opacity:.8}
 
-/* Level badges */
+/* Level badges (all PSR-3 levels) */
+.level-EMERGENCY{background:#7f1d1d;color:#fff}
+.level-ALERT{background:#991b1b;color:#fff}
+.level-CRITICAL{background:#7c3aed;color:#fff}
 .level-ERROR{background:var(--danger);color:#fff}
 .level-WARNING{background:var(--warning);color:#000}
+.level-NOTICE{background:#0284c7;color:#fff}
 .level-INFO{background:var(--info);color:#fff}
 .level-DEBUG{background:#6b7280;color:#fff}
-.level-CRITICAL{background:#7c3aed;color:#fff}
+
+/* Level filter pills */
+.level-filter{display:inline-flex;align-items:center;padding:.28rem .7rem;border-radius:9999px;font-size:.78rem;font-weight:600;color:#fff;cursor:pointer;text-decoration:none;transition:opacity .15s,box-shadow .15s;border:2px solid transparent;opacity:.8}
+.level-filter:hover{opacity:1;text-decoration:none}
+.level-filter.level-WARNING{color:#000}
+.level-filter.level-all{background:var(--muted);color:#fff}
+.level-filter.active{opacity:1;box-shadow:0 0 0 2px var(--card-bg),0 0 0 4px var(--primary)}
 
 /* Severity */
 .severity-critical{background:var(--danger);color:#fff}
@@ -170,17 +189,18 @@ input[type="text"]:focus,input[type="search"]:focus,select:focus{outline:none;bo
 .alert-danger{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
 [data-theme="dark"] .alert-danger{background:#450a0a;color:#fca5a5;border-color:#7f1d1d}
 .alert-success{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
+[data-theme="dark"] .alert-success{background:#052e16;color:#86efac;border-color:#166534}
 .alert-light{background:var(--table-stripe);color:var(--muted);border:1px solid var(--border)}
 
 /* Modal */
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;align-items:center;justify-content:center}
 .modal-overlay.active{display:flex}
 .modal{background:var(--card-bg);border-radius:var(--radius);box-shadow:var(--shadow-lg);width:90%;max-width:900px;max-height:85vh;display:flex;flex-direction:column}
 .modal-header{padding:1rem 1.25rem;border-bottom:1px solid var(--card-border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
 .modal-header.bg-danger{background:var(--danger);color:#fff}
 .modal-header.bg-danger .modal-title{color:#fff}
 .modal-body{padding:1.25rem;overflow-y:auto;flex:1}
-.modal-footer{padding:.75rem 1.25rem;border-top:1px solid var(--card-border);display:flex;justify-content:flex-end;gap:.5rem}
+.modal-footer{padding:.75rem 1.25rem;border-top:1px solid var(--card-border);display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}
 .btn-close{background:none;border:none;font-size:1.2rem;cursor:pointer;color:inherit;padding:.25rem}
 .modal-header.bg-danger .btn-close{color:#fff}
 
@@ -200,13 +220,23 @@ pre{background:var(--code-bg);padding:1rem;border-radius:6px;font-family:var(--m
 
 /* Dropdown */
 .dropdown{position:relative;display:inline-block}
-.dropdown-menu{display:none;position:absolute;right:0;top:100%;background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);min-width:220px;z-index:100;padding:.5rem 0;margin-top:.25rem}
+.dropdown-menu{display:none;position:absolute;right:0;top:100%;background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);min-width:240px;max-height:340px;overflow-y:auto;z-index:100;padding:.5rem 0;margin-top:.25rem}
 .dropdown-menu.show{display:block}
 .dropdown-item{display:block;padding:.45rem .9rem;color:var(--text);font-size:.875rem;white-space:nowrap}
 .dropdown-item:hover{background:var(--table-stripe);text-decoration:none}
 .dropdown-item.active{background:var(--primary);color:#fff}
 .dropdown-item .small{display:block;font-size:.75rem;color:var(--muted)}
 .dropdown-item.active .small{color:rgba(255,255,255,.8)}
+
+/* Dark mode overrides for SweetAlert2 & Flatpickr */
+[data-theme="dark"] .swal2-popup{background:var(--card-bg);color:var(--text);border:1px solid var(--border)}
+[data-theme="dark"] .swal2-title,[data-theme="dark"] .swal2-html-container,[data-theme="dark"] .swal2-input-label{color:var(--text)}
+[data-theme="dark"] .swal2-textarea,[data-theme="dark"] .swal2-input{background:var(--input-bg);color:var(--input-text);border-color:var(--input-border)}
+[data-theme="dark"] .flatpickr-calendar{background:var(--card-bg);border-color:var(--border);box-shadow:var(--shadow-lg)}
+[data-theme="dark"] .flatpickr-months .flatpickr-month,[data-theme="dark"] .flatpickr-weekdays,[data-theme="dark"] span.flatpickr-weekday{background:var(--card-header-bg);color:var(--text);fill:var(--text)}
+[data-theme="dark"] .flatpickr-day{color:var(--text)}
+[data-theme="dark"] .flatpickr-day:hover{background:var(--table-stripe);border-color:var(--border)}
+[data-theme="dark"] .flatpickr-day.inRange{background:rgba(67,97,238,.25);border-color:transparent;box-shadow:-5px 0 0 rgba(67,97,238,.25),5px 0 0 rgba(67,97,238,.25)}
 
 /* DataTables */
 .dataTables_wrapper{padding-top:.5rem}
@@ -276,7 +306,7 @@ table.dataTable th,table.dataTable td{vertical-align:middle}
         <a class="navbar-brand" href="{{ route('loglytics.index') }}">
             <i data-feather="activity" style="width:20px;height:20px"></i> Loglytics
         </a>
-        <button class="btn-theme" id="btnTheme" title="Toggle theme">
+        <button class="btn-theme" id="btnTheme" title="Toggle theme" aria-label="Toggle theme">
             <i data-feather="moon" style="width:16px;height:16px" id="themeIcon"></i>
         </button>
     </nav>
@@ -286,17 +316,18 @@ table.dataTable th,table.dataTable td{vertical-align:middle}
     </div>
 
     <!-- Shared Modal -->
-    <div class="modal-overlay" id="logDetailModal">
+    <div class="modal-overlay" id="logDetailModal" role="dialog" aria-modal="true" aria-labelledby="logDetailModalTitle">
         <div class="modal">
             <div class="modal-header bg-danger">
-                <h5 class="modal-title"><i data-feather="file-text" style="width:18px;height:18px" class="me-1"></i> Log Detail</h5>
-                <button class="btn-close" onclick="closeModal()">&times;</button>
+                <h5 class="modal-title" id="logDetailModalTitle"><i data-feather="file-text" style="width:18px;height:18px" class="me-1"></i> Log Detail</h5>
+                <button class="btn-close" onclick="closeModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body" id="logDetailContent">
                 <div class="spinner"></div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-outline" onclick="closeModal()">Close</button>
+                <div class="d-flex gap-1" id="logDetailModalActions"></div>
+                <button class="btn btn-outline btn-sm" onclick="closeModal()">Close</button>
             </div>
         </div>
     </div>
@@ -309,30 +340,63 @@ table.dataTable th,table.dataTable td{vertical-align:middle}
     <script>
     feather.replace();
 
-    // Theme
+    // Theme toggle + live event broadcast for charts
     (function(){
-        var t=localStorage.getItem('loglytics-theme')||'light';
-        document.documentElement.setAttribute('data-theme',t);
-        updateIcon(t);
+        var current=document.documentElement.getAttribute('data-theme')||'light';
+        updateIcon(current);
         document.getElementById('btnTheme').addEventListener('click',function(){
             var c=document.documentElement.getAttribute('data-theme');
             var n=c==='dark'?'light':'dark';
             document.documentElement.setAttribute('data-theme',n);
-            localStorage.setItem('loglytics-theme',n);
+            try{localStorage.setItem('loglytics-theme',n);}catch(e){}
             updateIcon(n);
-            feather.replace();
+            window.dispatchEvent(new CustomEvent('loglytics:theme-changed',{detail:{theme:n}}));
         });
         function updateIcon(t){
-            var icon=document.getElementById('themeIcon');
-            icon.setAttribute('data-feather',t==='dark'?'sun':'moon');
+            var btn=document.getElementById('btnTheme');
+            btn.innerHTML='<i data-feather="'+(t==='dark'?'sun':'moon')+'" style="width:16px;height:16px" id="themeIcon"></i>';
             feather.replace();
         }
     })();
 
-    // Modal
+    // Modal helpers
     function openModal(){document.getElementById('logDetailModal').classList.add('active')}
     function closeModal(){document.getElementById('logDetailModal').classList.remove('active')}
     document.getElementById('logDetailModal').addEventListener('click',function(e){if(e.target===this)closeModal()});
+
+    // Global Escape & click-outside handlers for dropdowns & modal
+    document.addEventListener('keydown',function(e){
+        if(e.key==='Escape'){
+            closeModal();
+            document.querySelectorAll('.dropdown-menu.show').forEach(function(m){m.classList.remove('show')});
+        }
+    });
+    document.addEventListener('click',function(e){
+        if(!e.target.closest('.dropdown')){
+            document.querySelectorAll('.dropdown-menu.show').forEach(function(m){m.classList.remove('show')});
+        }
+    });
+
+    // Clipboard helper with fallback for non-HTTPS origins
+    function copyToClipboard(text){
+        if(navigator.clipboard&&navigator.clipboard.writeText){
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function(resolve,reject){
+            try{
+                var ta=document.createElement('textarea');
+                ta.value=text;
+                ta.style.position='fixed';
+                ta.style.opacity='0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                var ok=document.execCommand('copy');
+                document.body.removeChild(ta);
+                ok?resolve():reject(new Error('Copy command failed'));
+            }catch(err){reject(err)}
+        });
+    }
 
     // Toast
     function showToast(msg,type){
@@ -345,7 +409,12 @@ table.dataTable th,table.dataTable td{vertical-align:middle}
         setTimeout(function(){el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(function(){el.remove()},300)},3000);
     }
 
-    function escapeHtml(t){if(!t)return'';var d=document.createElement('div');d.appendChild(document.createTextNode(t));return d.innerHTML}
+    function escapeHtml(t){
+        if(t===null||t===undefined)return'';
+        var d=document.createElement('div');
+        d.appendChild(document.createTextNode(String(t)));
+        return d.innerHTML;
+    }
     </script>
     <style>@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}</style>
     @yield('scripts')
