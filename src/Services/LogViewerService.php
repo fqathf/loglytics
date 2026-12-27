@@ -1256,7 +1256,7 @@ class LogViewerService
         ?string $notes = null,
         ?string $exceptionType = null
     ): int {
-        $uniqueHashes = array_values(array_unique(array_filter($logHashes, fn ($h) => is_string($h) && $h !== '')));
+        $uniqueHashes = array_values(array_unique(array_filter($logHashes, fn (string $h) => $h !== '')));
         if (empty($uniqueHashes)) {
             return 0;
         }

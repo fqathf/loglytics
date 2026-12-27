@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class LogBugStatus extends Model
 {
-    /** @var array<int, string> */
+    /** @var list<string> */
     protected $fillable = [
         'log_hash',
         'exception_type',
@@ -47,7 +47,7 @@ class LogBugStatus extends Model
     /**
      * Relation to the configured User model.
      *
-     * @return BelongsTo<Model, LogBugStatus>
+     * @return BelongsTo<Model, $this>
      */
     public function solvedBy(): BelongsTo
     {

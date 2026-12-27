@@ -84,7 +84,10 @@ class LogViewerController extends Controller
         $parsed = $this->logViewerService->parseLogFile($filename, $startDate, $endDate, $level);
         $statistics = $this->logViewerService->getStatisticsFromParsed($parsed, $startDate, $endDate);
 
-        return view('loglytics::index', [
+        /** @var view-string $view */
+        $view = 'loglytics::index';
+
+        return view($view, [
             'logFiles' => $logFiles,
             'currentFile' => $filename,
             'statistics' => $statistics,
@@ -165,7 +168,10 @@ class LogViewerController extends Controller
         $openCount = $logErrors->where('bug_status', 'open')->count();
         $availableLevels = $logErrors->pluck('level')->unique()->values()->all();
 
-        return view('loglytics::detail', [
+        /** @var view-string $view */
+        $view = 'loglytics::detail';
+
+        return view($view, [
             'logFiles' => $logFiles,
             'currentFile' => $filename,
             'exceptionType' => $exceptionType,
@@ -274,7 +280,10 @@ class LogViewerController extends Controller
             return response()->json($logDetail);
         }
 
-        return view('loglytics::show', [
+        /** @var view-string $view */
+        $view = 'loglytics::show';
+
+        return view($view, [
             'currentFile' => $filename,
             'logDetail' => $logDetail,
         ]);
