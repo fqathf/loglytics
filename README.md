@@ -1,34 +1,35 @@
 # Loglytics
 
-<!-- placeholder, update setelah publish ke packagist -->
+<!-- placeholder, update after publishing to Packagist -->
 [![Latest Stable Version](https://img.shields.io/packagist/v/fqathf/loglytics?label=stable&style=flat-square)](https://packagist.org/packages/fqathf/loglytics)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/fqathf/loglytics/tests.yml?branch=master&label=tests&style=flat-square)](https://github.com/fqathf/loglytics/actions/workflows/tests.yml)
 [![License](https://img.shields.io/github/license/fqathf/loglytics?style=flat-square)](https://github.com/fqathf/loglytics/blob/master/LICENSE)
 [![PHP Version](https://img.shields.io/packagist/php-v/fqathf/loglytics?style=flat-square)](https://packagist.org/packages/fqathf/loglytics)
 
-A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. Parse, track, and manage your Laravel application logs with a beautiful standalone UI.
+A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. Parse, track, and manage your Laravel application logs with a clean standalone UI.
 
 ## Features
 
-- **Crashlytics-style Error Grouping** — Errors automatically grouped by exception type
-- **Bug Status Tracking** — Mark occurrences as `solved` or `open`
-- **Bulk Status Updates** — Select and update multiple entries at once
-- **Level Filtering** — Filter by ERROR, WARNING, INFO, DEBUG
-- **Date Range Filtering** — Preset ranges (1 day, 1 week, etc.) or custom dates
-- **Severity & Trend Analysis** — Visual indicators for severity and trend direction
-- **CSV Export** — Export filtered log data to CSV
-- **Dark Mode** — Toggle between light and dark themes
-- **Log Caching** — Parsed results cached for better performance
-- **Standalone UI** — Bootstrap 5 + Feather Icons via CDN, no conflicts with your admin panel
-- **Configurable Authorization** — Gate-based or allow-list authorization
+- **Crashlytics-style Error Grouping** — Automatically groups log entries by exception type (including SQLSTATE & Monolog 3 ISO-8601 logs)
+- **Bug Status Tracking** — Mark occurrences as `solved` or `open` with notes and solver attribution
+- **Batched Bulk Status Updates** — Select and update multiple entries in a single database transaction
+- **PSR-3 Level Filtering** — Filter dashboard, detail view, and CSV exports by `EMERGENCY`, `ALERT`, `CRITICAL`, `ERROR`, `WARNING`, `NOTICE`, `INFO`, `DEBUG`
+- **Date Range Filtering** — Preset ranges (1 day, 3 days, 1 week, 1–6 months, all) or custom calendar ranges propagated across views
+- **Severity, Trend & Crash-free Analysis** — Live dark/light charts with daily crash-free rate and stacked event trends
+- **Safe CSV Export** — Export filtered logs to UTF-8 CSV with spreadsheet formula-injection protection
+- **Dark Mode** — Instant flash-free dark/light theme toggle (respects system preference & persists in `localStorage`)
+- **Smart Caching** — Parsed results cached with automatic file-change & version-based invalidation across all Laravel cache drivers without flushing app cache
+- **Standalone Pure CSS UI** — Zero CSS framework conflicts with your host admin panel
+- **Middleware Authorization** — Fail-closed Gate or allow-list authorization middleware (compatible with `route:cache` and session auth)
+- **UUID & Integer User Support** — Full support for both integer and UUID user primary keys
 - **Rate Limiting** — Built-in rate limiting on write operations
-- **Supports Laravel 10, 11**
+- **Supports Laravel 10 & 11**
 
 ## Requirements
 
 - **PHP** ^8.1
 - **Laravel** ^10.0 | ^11.0
-- **SQLite or MySQL/PostgreSQL** (for bug status tracking)
+- **SQLite, MySQL, or PostgreSQL** (for bug status tracking)
 
 ## Installation
 
@@ -42,7 +43,7 @@ The service provider is auto-discovered. Run migrations:
 php artisan migrate
 ```
 
-### Optional: Publish Configuration
+### Optional: Publish Assets
 
 ```bash
 # Publish config only
@@ -74,11 +75,11 @@ Navigate to `/log-viewer` in your browser. Done!
 
 ### Authorization
 
-Protect the log viewer with a Gate:
+Protect the log viewer with a Gate (evaluated via middleware after `web`/`auth` middleware):
 
 ```php
-// app/Providers/AuthServiceProvider.php
-public function boot()
+// app/Providers/AuthServiceProvider.php (or AppServiceProvider in Laravel 11)
+public function boot(): void
 {
     Gate::define('viewLogViewer', function ($user) {
         return $user->isAdmin();
@@ -91,17 +92,20 @@ public function boot()
 'authorization' => [
     'enabled' => true,
     'gate' => 'viewLogViewer',
+    'redirect_to' => null, // null = HTTP 403, or set e.g. '/' to redirect web requests
 ],
 ```
 
-Or use an allow-list:
+Or use an allow-list (supports integer IDs or UUID strings):
 
 ```php
 'authorization' => [
     'enabled' => true,
-    'allow_only' => [1, 2, 3], // User IDs
+    'allow_only' => [1, 2, 3], // User IDs or UUIDs
 ],
 ```
+
+> When `authorization.enabled` is `true` and neither `gate` nor `allow_only` grants access, requests fail closed with HTTP 403 (or redirect if `redirect_to` is set).
 
 ### UUID Support
 
@@ -127,27 +131,18 @@ If your `users` table uses UUIDs:
     'enabled' => true,
     'prefix' => 'loglytics',
     'ttl' => 60, // seconds
+    'store' => null, // null = default store, or a dedicated store (e.g. 'redis')
 ],
 ```
 
-## Integration Guide
-
-### Minimal Setup
-
-```bash
-composer require fqathf/loglytics
-php artisan migrate
-# Visit /log-viewer
-```
-
-### Production Setup
+## Production Setup
 
 ```php
 // config/loglytics.php
 return [
     'route' => [
         'prefix' => 'admin/logs',
-        'middleware' => ['web', 'auth', 'admin'],
+        'middleware' => ['web', 'auth'],
     ],
     'authorization' => [
         'enabled' => true,
@@ -160,13 +155,6 @@ return [
 ];
 ```
 
-### Customizing Views
-
-```bash
-php artisan vendor:publish --tag=loglytics-views
-# Edit resources/views/vendor/loglytics/*.blade.php
-```
-
 ## Package Structure
 
 ```
@@ -176,7 +164,9 @@ fqathf/loglytics/
 ├── resources/views/
 ├── routes/web.php
 ├── src/
-│   ├── Http/Controllers/LogViewerController.php
+│   ├── Http/
+│   │   ├── Controllers/LogViewerController.php
+│   │   └── Middleware/AuthorizeLoglytics.php
 │   ├── Models/LogBugStatus.php
 │   ├── Services/LogViewerService.php
 │   └── LogViewerServiceProvider.php
