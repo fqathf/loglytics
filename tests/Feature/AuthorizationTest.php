@@ -20,8 +20,7 @@ class AuthorizationTest extends TestCase
         config(['loglytics.authorization.enabled' => true]);
         config(['loglytics.authorization.gate' => 'loglytics-test-gate']);
 
-        // Define BEFORE request — ServiceProvider only defines fallback if !Gate::has()
-        Gate::define('loglytics-test-gate', fn() => false);
+        Gate::define('loglytics-test-gate', fn () => false);
 
         $response = $this->get(route('loglytics.index'));
 
@@ -30,16 +29,15 @@ class AuthorizationTest extends TestCase
 
     public function test_gate_allow_returns_200(): void
     {
-        // Gate allow is tested indirectly: when authorization is disabled, all requests pass.
-        // Gate deny is tested explicitly. Gate allow in testbench has timing issues with
-        // ServiceProvider's registerGate() fallback, so we verify via allow-list instead.
         $user = $this->createTestUser();
         config(['loglytics.authorization.enabled' => true]);
-        config(['loglytics.authorization.gate' => null]);
-        config(['loglytics.authorization.allow_only' => [$user->id]]);
+        config(['loglytics.authorization.gate' => 'loglytics-test-allow-gate']);
+
+        Gate::define('loglytics-test-allow-gate', fn ($authUser) => $authUser !== null && $authUser->id === $user->id);
 
         $this->actingAs($user);
         $response = $this->get(route('loglytics.index'));
+
         $response->assertStatus(200);
     }
 
@@ -50,6 +48,17 @@ class AuthorizationTest extends TestCase
         config(['loglytics.authorization.enabled' => true]);
         config(['loglytics.authorization.gate' => null]);
         config(['loglytics.authorization.allow_only' => [999]]);
+
+        $response = $this->get(route('loglytics.index'));
+
+        $response->assertStatus(403);
+    }
+
+    public function test_allow_list_does_not_allow_guest_when_zero_is_in_list(): void
+    {
+        config(['loglytics.authorization.enabled' => true]);
+        config(['loglytics.authorization.gate' => null]);
+        config(['loglytics.authorization.allow_only' => [0, '']]);
 
         $response = $this->get(route('loglytics.index'));
 
@@ -70,6 +79,52 @@ class AuthorizationTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_allow_list_matches_string_and_int_ids(): void
+    {
+        $user = $this->createTestUser();
+        config(['loglytics.authorization.enabled' => true]);
+        config(['loglytics.authorization.gate' => null]);
+        config(['loglytics.authorization.allow_only' => [(string) $user->id]]);
+
+        $this->actingAs($user);
+
+        $response = $this->get(route('loglytics.index'));
+
+        $response->assertStatus(200);
+    }
+
+    // ─── Fail-closed & redirect_to ───────────────────────────────────────────
+
+    public function test_enabled_without_gate_or_allow_list_fails_closed(): void
+    {
+        $user = $this->createTestUser();
+        config(['loglytics.authorization.enabled' => true]);
+        config(['loglytics.authorization.gate' => null]);
+        config(['loglytics.authorization.allow_only' => []]);
+
+        $this->actingAs($user);
+        $response = $this->get(route('loglytics.index'));
+
+        $response->assertStatus(403);
+    }
+
+    public function test_redirect_to_redirects_web_requests_when_configured(): void
+    {
+        config(['loglytics.authorization.enabled' => true]);
+        config(['loglytics.authorization.gate' => 'loglytics-redirect-gate']);
+        config(['loglytics.authorization.redirect_to' => '/login']);
+
+        Gate::define('loglytics-redirect-gate', fn () => false);
+
+        $webResponse = $this->get(route('loglytics.index'));
+        $webResponse->assertRedirect('/login');
+
+        // JSON/AJAX requests still get HTTP 403 JSON instead of HTML redirect
+        $jsonResponse = $this->getJson(route('loglytics.get-summary'));
+        $jsonResponse->assertStatus(403);
+        $jsonResponse->assertJson(['message' => 'Unauthorized access to Log Viewer.']);
+    }
+
     // ─── Authorization disabled ─────────────────────────────────────────────
 
     public function test_disabled_authorization_allows_all(): void
@@ -88,7 +143,6 @@ class AuthorizationTest extends TestCase
         config(['loglytics.authorization.enabled' => true]);
         config(['loglytics.authorization.gate' => 'nonExistentGate']);
 
-        // Do NOT define the gate — ServiceProvider registers fallback = false
         $response = $this->get(route('loglytics.index'));
 
         $response->assertStatus(403);
@@ -101,7 +155,7 @@ class AuthorizationTest extends TestCase
         config(['loglytics.authorization.enabled' => true]);
         config(['loglytics.authorization.gate' => 'loglytics-test-gate-block']);
 
-        Gate::define('loglytics-test-gate-block', fn() => false);
+        Gate::define('loglytics-test-gate-block', fn () => false);
 
         $response = $this->postJson(route('loglytics.archive'), [
             'file' => 'laravel.log',

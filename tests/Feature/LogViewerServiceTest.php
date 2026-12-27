@@ -2,8 +2,10 @@
 
 namespace Fqathf\Loglytics\Tests\Feature;
 
+use Fqathf\Loglytics\Models\LogBugStatus;
 use Fqathf\Loglytics\Services\LogViewerService;
 use Fqathf\Loglytics\Tests\TestCase;
+use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 
 class LogViewerServiceTest extends TestCase
@@ -50,11 +52,89 @@ LOG;
         $this->assertEquals('Test exception message', $errorEntry['message']);
         $this->assertNotNull($errorEntry['hash']);
 
+        // Raw log should not duplicate the first line
+        $this->assertSame(1, substr_count($errorEntry['raw'], 'Test exception message {"exception"'));
+
         $summary = $result['summary'];
         $this->assertGreaterThanOrEqual(1, $summary->count());
         $this->assertArrayHasKey('exception_short', $summary->first());
         $this->assertArrayHasKey('count', $summary->first());
         $this->assertArrayHasKey('severity', $summary->first());
+    }
+
+    public function test_parses_sqlstate_alphanumeric_codes_and_negative_codes(): void
+    {
+        $logContent = <<<'LOG'
+[2026-07-10 11:00:00] production.ERROR: SQLSTATE[42S02]: Base table not found {"exception":"[object] (Illuminate\\Database\\QueryException(code: 42S02): SQLSTATE[42S02]: Base table not found at /var/www/vendor/laravel/Connection.php:760)"}
+[2026-07-10 11:01:00] production.ERROR: Custom negative code {"exception":"[object] (RuntimeException(code: -1): Custom negative code at /var/www/app/Foo.php:12)"}
+LOG;
+
+        $filename = 'loglytics-test-sqlstate-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        $result = $this->service->parseLogFile($filename);
+
+        $this->assertTrue($result['errors']->has('Illuminate\Database\QueryException'));
+        $queryEntry = $result['errors']->get('Illuminate\Database\QueryException')->first();
+        $this->assertSame('42S02', $queryEntry['exception_code']);
+        $this->assertSame('/var/www/vendor/laravel/Connection.php', $queryEntry['file']);
+        $this->assertSame(760, $queryEntry['line']);
+
+        $this->assertTrue($result['errors']->has('RuntimeException'));
+        $runtimeEntry = $result['errors']->get('RuntimeException')->first();
+        $this->assertSame('-1', $runtimeEntry['exception_code']);
+    }
+
+    public function test_parses_laravel_default_userid_context_and_escaped_stacktrace(): void
+    {
+        $user = $this->createTestUser();
+
+        $payload = json_encode([
+            'userId' => $user->id,
+            'exception' => "[object] (DomainException(code: 0): Order rejected at /var/www/app/Orders.php:99)\n[stacktrace]\n#0 /var/www/app/Orders.php(99): handle()\n#1 /var/www/app/Kernel.php(45): dispatch()",
+        ], JSON_UNESCAPED_SLASHES);
+
+        $logContent = "[2026-07-10T11:30:00.123456+00:00] pre-prod.ERROR: Order rejected {$payload}\r\n";
+
+        $filename = 'loglytics-test-userid-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        $result = $this->service->parseLogFile($filename);
+        $this->assertSame(1, $result['total']);
+        $this->assertTrue($result['errors']->has('DomainException'));
+
+        $entry = $result['errors']->get('DomainException')->first();
+        $this->assertSame('pre-prod', $entry['environment']);
+        $this->assertSame('2026-07-10 11:30:00', $entry['datetime']);
+        $this->assertSame('Order rejected', $entry['message']);
+        $this->assertSame($user->id, $entry['user_id']);
+        $this->assertSame($user->name, $entry['user_name']);
+        $this->assertCount(2, $entry['stacktrace']);
+        $this->assertStringContainsString('Orders.php', $entry['stacktrace'][0]['trace']);
+    }
+
+    public function test_stream_parser_retains_newest_max_entries_instead_of_oldest(): void
+    {
+        $originalMax = config('loglytics.max_entries');
+        config(['loglytics.max_entries' => 3]);
+
+        $lines = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $sec = str_pad((string) $i, 2, '0', STR_PAD_LEFT);
+            $lines[] = "[2026-07-10 10:00:{$sec}] local.ERROR: Entry #{$i}";
+        }
+        $filename = 'loglytics-test-tail-' . uniqid() . '.log';
+        $this->createFakeLog($filename, implode("\n", $lines) . "\n");
+
+        try {
+            $result = $this->service->parseLogFile($filename);
+            $this->assertSame(3, $result['total']);
+
+            $messages = $result['errors']->flatten(1)->pluck('message')->all();
+            $this->assertSame(['Entry #6', 'Entry #7', 'Entry #8'], $messages);
+        } finally {
+            config(['loglytics.max_entries' => $originalMax]);
+        }
     }
 
     public function test_parses_multiline_stacktrace_entries(): void
@@ -115,11 +195,55 @@ LOG;
         $this->assertEquals('ERROR', $entry['level']);
     }
 
+    // ─── Caching & Invalidation ──────────────────────────────────────────────
+
+    public function test_cache_invalidates_on_status_toggle_without_flushing_app_cache(): void
+    {
+        config(['loglytics.cache.enabled' => true]);
+        config(['loglytics.cache.ttl' => 300]);
+
+        $filename = 'loglytics-test-cache-' . uniqid() . '.log';
+        $this->createFakeLog($filename, "[2026-07-10 10:00:00] local.ERROR: Cached error\n");
+
+        Cache::put('host_app_unrelated_key', 'still-here', 300);
+
+        $before = $this->service->parseLogFile($filename);
+        $entry = $before['errors']->first()->first();
+        $this->assertSame('open', $entry['bug_status']);
+
+        $this->service->toggleBugStatus($entry['hash'], 'solved', null, 'Resolved');
+
+        // Must reflect updated status immediately even with cache enabled
+        $after = $this->service->parseLogFile($filename);
+        $updatedEntry = $after['errors']->first()->first();
+        $this->assertSame('solved', $updatedEntry['bug_status']);
+        $this->assertSame('Resolved', $updatedEntry['bug_notes']);
+
+        // Unrelated host app cache key must remain untouched
+        $this->assertSame('still-here', Cache::get('host_app_unrelated_key'));
+    }
+
+    public function test_cache_invalidates_when_log_file_changes_on_disk(): void
+    {
+        config(['loglytics.cache.enabled' => true]);
+        config(['loglytics.cache.ttl' => 300]);
+
+        $filename = 'loglytics-test-mtime-' . uniqid() . '.log';
+        $path = $this->createFakeLog($filename, "[2026-07-10 10:00:00] local.ERROR: First entry\n");
+
+        $first = $this->service->parseLogFile($filename);
+        $this->assertSame(1, $first['total']);
+
+        file_put_contents($path, "[2026-07-10 10:00:00] local.ERROR: First entry\n[2026-07-10 10:01:00] local.ERROR: Second entry\n");
+
+        $second = $this->service->parseLogFile($filename);
+        $this->assertSame(2, $second['total']);
+    }
+
     // ─── Directory Traversal ─────────────────────────────────────────────────
 
     public function test_traversal_with_double_dots_resolves_to_basename_only(): void
     {
-        // basename() strips '../../etc/passwd' to 'passwd' — file won't exist in logPath
         $result = $this->service->getLogFilePath('../../etc/passwd');
         $this->assertNull($result);
     }
@@ -178,7 +302,7 @@ LOG;
         }
     }
 
-    // ─── Model Integration ───────────────────────────────────────────────────
+    // ─── Model & UUID Integration ────────────────────────────────────────────
 
     public function test_toggle_bug_status_creates_new_record(): void
     {
@@ -195,6 +319,20 @@ LOG;
         $this->assertNotNull($bugStatus->solved_at);
 
         $bugStatus->delete();
+    }
+
+    public function test_toggle_and_bulk_toggle_accept_uuid_user_ids(): void
+    {
+        $uuid = '550e8400-e29b-41d4-a716-446655440000';
+        $hash1 = hash('sha256', 'uuid-test-1');
+        $hash2 = hash('sha256', 'uuid-test-2');
+
+        $single = $this->service->toggleBugStatus($hash1, 'solved', $uuid, 'UUID solver', 'RuntimeException');
+        $this->assertSame($uuid, (string) $single->solved_by);
+
+        $count = $this->service->bulkToggleBugStatus([$hash1, $hash2], 'solved', $uuid, 'UUID bulk', 'RuntimeException');
+        $this->assertSame(2, $count);
+        $this->assertSame(2, LogBugStatus::whereIn('log_hash', [$hash1, $hash2])->where('solved_by', $uuid)->count());
     }
 
     public function test_toggle_bug_status_updates_existing_record(): void
@@ -222,20 +360,18 @@ LOG;
             $hashes[] = hash('sha256', "2026-07-10 10:00:{$i}BulkTest{$i}");
         }
 
-        foreach ($hashes as $hash) {
-            $this->service->toggleBugStatus($hash, 'open', null, null, 'BulkTest');
-        }
+        $this->service->bulkToggleBugStatus($hashes, 'open', null, null, 'BulkTest');
+        $updated = $this->service->bulkToggleBugStatus($hashes, 'solved', null, 'Bulk solved', 'BulkTest');
 
-        foreach ($hashes as $hash) {
-            $this->service->toggleBugStatus($hash, 'solved', null, 'Bulk solved');
-        }
-
-        $statuses = \Fqathf\Loglytics\Models\LogBugStatus::whereIn('log_hash', $hashes)->get();
+        $this->assertSame(3, $updated);
+        $statuses = LogBugStatus::whereIn('log_hash', $hashes)->get();
         $this->assertCount(3, $statuses);
         $this->assertEquals(3, $statuses->where('status', 'solved')->count());
 
-        \Fqathf\Loglytics\Models\LogBugStatus::whereIn('log_hash', $hashes)->delete();
+        LogBugStatus::whereIn('log_hash', $hashes)->delete();
     }
+
+    // ─── Statistics & Crash-free Rate ────────────────────────────────────────
 
     public function test_statistics_returns_expected_keys(): void
     {
@@ -261,6 +397,38 @@ LOG;
 
         $this->assertEquals(3, $stats['total_errors']);
         $this->assertEquals(3, $stats['bugs_open']);
+        // 2 ERROR entries on 1 day => 100 - (2 * 2) = 96.0% (WARNING is not counted as crash)
+        $this->assertEquals(96.0, $stats['crash_free_rate']);
+    }
+
+    public function test_info_and_debug_logs_report_100_percent_crash_free_rate(): void
+    {
+        $logContent = <<<'LOG'
+[2026-07-10 10:00:00] local.INFO: User signed in
+[2026-07-10 10:01:00] local.DEBUG: Cache hit
+[2026-07-10 10:02:00] local.WARNING: Slow query
+LOG;
+
+        $filename = 'loglytics-test-info-only-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        $stats = $this->service->getStatistics($filename);
+
+        $this->assertEquals(100.0, $stats['crash_free_rate']);
+        $this->assertEquals([100], $stats['chart']['crash_free_data']->all());
+    }
+
+    public function test_bounded_date_range_fills_missing_days_in_chart_labels(): void
+    {
+        $logContent = "[2026-07-10 10:00:00] local.ERROR: Single day error\n";
+        $filename = 'loglytics-test-range-fill-' . uniqid() . '.log';
+        $this->createFakeLog($filename, $logContent);
+
+        $stats = $this->service->getStatistics($filename, '2026-07-09', '2026-07-11');
+
+        $this->assertSame(['2026-07-09', '2026-07-10', '2026-07-11'], $stats['chart']['trend_labels']->all());
+        $this->assertSame([100, 98, 100], $stats['chart']['crash_free_data']->all());
+        $this->assertEquals(99.3, $stats['crash_free_rate']);
     }
 
     // ─── Sampling Robustness ─────────────────────────────────────────────────
@@ -268,7 +436,7 @@ LOG;
     public function test_sampling_handles_small_max_file_size_without_errors(): void
     {
         $originalMaxSize = config('loglytics.max_file_size');
-        config(['loglytics.max_file_size' => 100]); // Force sampling path
+        config(['loglytics.max_file_size' => 100]);
 
         $logContent = <<<'LOG'
 [2026-07-10 10:00:00] local.ERROR: First error {"exception":"[object] (InvalidArgumentException(code: 0): First error at /app/Test.php:10)"}
@@ -299,7 +467,7 @@ LOG;
                 $this->assertArrayHasKey('hash', $entry);
                 $this->assertNotEmpty($entry['hash'], 'Hash must not be empty');
                 $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $entry['datetime']);
-                $this->assertMatchesRegularExpression('/^(ERROR|WARNING|INFO|DEBUG|CRITICAL)$/', $entry['level']);
+                $this->assertMatchesRegularExpression('/^(EMERGENCY|ALERT|CRITICAL|ERROR|WARNING|NOTICE|INFO|DEBUG)$/', $entry['level']);
             }
         } finally {
             config(['loglytics.max_file_size' => $originalMaxSize]);
@@ -309,7 +477,7 @@ LOG;
     public function test_sampling_handles_file_exactly_at_boundary(): void
     {
         $originalMaxSize = config('loglytics.max_file_size');
-        config(['loglytics.max_file_size' => 200]); // Just above our log content size
+        config(['loglytics.max_file_size' => 200]);
 
         $logContent = <<<'LOG'
 [2026-07-10 10:00:00] local.ERROR: Boundary test error
@@ -351,14 +519,13 @@ LOG;
     public function test_sampling_handles_file_with_partial_last_line(): void
     {
         $originalMaxSize = config('loglytics.max_file_size');
-        config(['loglytics.max_file_size' => 50]); // Very small to force sampling
+        config(['loglytics.max_file_size' => 50]);
 
-        // Build content that will be split mid-line by chunk reads
         $lines = [];
         for ($i = 0; $i < 10; $i++) {
             $lines[] = "[2026-07-10 10:0{$i}:00] local.ERROR: Error number {$i} in sequence";
         }
-        $logContent = implode("\n", $lines) . "\n";
+        $logContent = implode("\r\n", $lines) . "\r\n";
 
         $filename = 'loglytics-test-partial-' . uniqid() . '.log';
         $this->createFakeLog($filename, $logContent);
@@ -369,7 +536,6 @@ LOG;
             $this->assertIsArray($result);
             $this->assertGreaterThanOrEqual(1, $result['total'], 'Should parse entries even with partial line splits');
 
-            // Each entry must have valid datetime — no corrupted half-lines
             $allEntries = $result['errors']->flatten(1);
             foreach ($allEntries as $entry) {
                 $this->assertNotEmpty($entry['datetime'], 'datetime must not be empty (corrupted line?)');
@@ -389,7 +555,7 @@ LOG;
 
         $lines = [];
         for ($i = 0; $i < 20; $i++) {
-            $lines[] = "[2026-07-10 10:0" . ($i % 10) . ":" . str_pad((string)$i, 2, '0', STR_PAD_LEFT) . "] local.ERROR: Entry {$i}";
+            $lines[] = '[2026-07-10 10:0' . ($i % 10) . ':' . str_pad((string) $i, 2, '0', STR_PAD_LEFT) . "] local.ERROR: Entry {$i}";
         }
         $logContent = implode("\n", $lines) . "\n";
 
@@ -409,7 +575,7 @@ LOG;
     public function test_sampling_preserves_exception_type_grouping(): void
     {
         $originalMaxSize = config('loglytics.max_file_size');
-        config(['loglytics.max_file_size' => 80]); // Force sampling
+        config(['loglytics.max_file_size' => 80]);
 
         $logContent = <<<'LOG'
 [2026-07-10 10:00:00] local.ERROR: Validation failed {"exception":"[object] (Illuminate\Validation\ValidationException(code: 0): Validation failed at /app/Http/Controllers/UserController.php:55)"}

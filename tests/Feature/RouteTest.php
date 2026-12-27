@@ -2,6 +2,8 @@
 
 namespace Fqathf\Loglytics\Tests\Feature;
 
+use Fqathf\Loglytics\Http\Controllers\LogViewerController;
+use Fqathf\Loglytics\Http\Middleware\AuthorizeLoglytics;
 use Fqathf\Loglytics\Tests\TestCase;
 use Illuminate\Support\Facades\Route;
 
@@ -27,10 +29,26 @@ class RouteTest extends TestCase
         }
     }
 
+    public function test_routes_attach_authorize_loglytics_middleware(): void
+    {
+        $route = Route::getRoutes()->getByName('loglytics.index');
+        $this->assertNotNull($route);
+        $this->assertContains(AuthorizeLoglytics::class, $route->gatherMiddleware());
+    }
+
+    public function test_controller_can_be_instantiated_when_authorization_enabled(): void
+    {
+        config(['loglytics.authorization.enabled' => true]);
+        config(['loglytics.authorization.gate' => 'viewLogViewer']);
+
+        // Must not abort(403) during instantiation (required for route:list and route:cache)
+        $controller = $this->app->make(LogViewerController::class);
+        $this->assertInstanceOf(LogViewerController::class, $controller);
+    }
+
     public function test_routes_use_configured_prefix(): void
     {
         $prefix = config('loglytics.route.prefix', 'log-viewer');
-        // Verify by checking the actual URL generated
         $url = route('loglytics.index');
         $this->assertStringContainsString('/' . $prefix, $url);
     }

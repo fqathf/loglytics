@@ -31,6 +31,62 @@ LOG;
         $this->assertContains('GET', $route->methods());
     }
 
+    public function test_export_endpoint_streams_valid_csv_with_bom_and_headers(): void
+    {
+        $response = $this->get(route('loglytics.export', ['file' => 'laravel.log']));
+
+        $response->assertStatus(200);
+        $this->assertStringContainsString('text/csv', (string) $response->headers->get('Content-Type'));
+        $this->assertStringContainsString('attachment; filename="loglytics-export-', (string) $response->headers->get('Content-Disposition'));
+
+        $content = $response->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
+        $this->assertStringContainsString('Datetime,Level,"Exception Type",Message,File,Line,"Error Code","User ID",Status', $content);
+        $this->assertStringContainsString('First error', $content);
+        $this->assertStringContainsString('Second warning', $content);
+        $this->assertStringContainsString('Third error', $content);
+    }
+
+    public function test_export_endpoint_respects_level_filter(): void
+    {
+        $response = $this->get(route('loglytics.export', [
+            'file' => 'laravel.log',
+            'level' => 'ERROR',
+        ]));
+
+        $response->assertStatus(200);
+        $content = $response->streamedContent();
+        $this->assertStringContainsString('First error', $content);
+        $this->assertStringContainsString('Third error', $content);
+        $this->assertStringNotContainsString('Second warning', $content);
+    }
+
+    public function test_export_neutralizes_csv_formula_injection(): void
+    {
+        $maliciousLog = <<<'LOG'
+[2026-07-12 10:00:00] local.ERROR: =CMD|' /C calc'!A0
+[2026-07-12 10:01:00] local.ERROR: +SUM(A1:A2)
+[2026-07-12 10:02:00] local.ERROR: -2+3
+[2026-07-12 10:03:00] local.ERROR: @SUM(1+1)
+LOG;
+        $this->createFakeLog('formula.log', $maliciousLog);
+
+        $response = $this->get(route('loglytics.export', ['file' => 'formula.log']));
+        $response->assertStatus(200);
+
+        $content = ltrim($response->streamedContent(), "\xEF\xBB\xBF");
+        $lines = array_values(array_filter(explode("\n", trim($content))));
+
+        // Header + 4 data rows
+        $this->assertCount(5, $lines);
+
+        $rows = array_map('str_getcsv', array_slice($lines, 1));
+        $this->assertSame("'=CMD|' /C calc'!A0", $rows[0][3]);
+        $this->assertSame("'+SUM(A1:A2)", $rows[1][3]);
+        $this->assertSame("'-2+3", $rows[2][3]);
+        $this->assertSame("'@SUM(1+1)", $rows[3][3]);
+    }
+
     public function test_parsed_log_entries_match_csv_data(): void
     {
         $service = $this->app->make(\Fqathf\Loglytics\Services\LogViewerService::class);
@@ -65,7 +121,7 @@ LOG;
         $errors = $service->parseLogFile('laravel.log', null, null, 'ERROR');
 
         $this->assertEquals(3, $all['total']);
-        $this->assertEquals(2, $errors['total']); // 2 ERROR entries
+        $this->assertEquals(2, $errors['total']);
     }
 
     public function test_empty_log_returns_no_entries(): void
