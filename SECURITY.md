@@ -7,7 +7,7 @@
 | 1.0.x   | :white_check_mark: |
 | < 1.0   | :x:                |
 
-**Requirements:** PHP ^8.1, Laravel ^10.0 | ^11.0
+**Requirements:** PHP ^8.2 (PHP ^8.3 for Laravel 13), Laravel ^12.0 | ^13.0
 
 ## Reporting a Vulnerability
 

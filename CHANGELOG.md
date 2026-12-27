@@ -15,6 +15,11 @@ All notable changes to `fqathf/loglytics` will be documented in this file.
 - Database indexes on `status` and `solved_by` in the `log_bug_statuses` migration
 - PHPStan static analysis job (level 6) in GitHub Actions CI
 
+### Changed
+- **Minimum requirements**: Raised package requirements to PHP `^8.2` and Laravel `^12.0 | ^13.0` (Laravel 13 requires PHP `^8.3`), dropping EOL PHP 8.1 and Laravel 10/11
+- **Dev tooling**: Upgraded to Larastan `^3.0` (PHPStan 2), Orchestra Testbench `^10.0 | ^11.0`, and PHPUnit `^11.5.3 | ^12.0 | ^13.0`
+- **CI security**: Updated GitHub Actions matrix to PHP `8.2`–`8.5` & Laravel `12.*`/`13.*` (analyse job on PHP `8.4`), removed `policy.advisories.block false`, and added `composer audit --no-interaction`
+
 ### Fixed
 - **Authorization lifecycle**: Moved authorization out of `LogViewerController::__construct()` into middleware so session authentication, `php artisan route:list`, and `php artisan route:cache` work properly
 - **UUID user support**: Updated `toggleBugStatus`, `bulkToggleBugStatus`, `resolveUserName`, and JSON context parsing to support both integer and UUID string user IDs without `TypeError` or `(int)` corruption

@@ -23,12 +23,12 @@ A lightweight and powerful **Crashlytics-like** log viewer package for Laravel. 
 - **Middleware Authorization** — Fail-closed Gate or allow-list authorization middleware (compatible with `route:cache` and session auth)
 - **UUID & Integer User Support** — Full support for both integer and UUID user primary keys
 - **Rate Limiting** — Built-in rate limiting on write operations
-- **Supports Laravel 10 & 11**
+- **Supports Laravel 12 & 13** (Laravel 13 requires PHP ^8.3)
 
 ## Requirements
 
-- **PHP** ^8.1
-- **Laravel** ^10.0 | ^11.0
+- **PHP** ^8.2 (PHP ^8.3 for Laravel 13)
+- **Laravel** ^12.0 | ^13.0
 - **SQLite, MySQL, or PostgreSQL** (for bug status tracking)
 
 ## Installation
