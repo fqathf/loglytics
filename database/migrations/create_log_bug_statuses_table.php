@@ -30,6 +30,9 @@ return new class extends Migration
                 $table->text('notes')->nullable();
                 $table->timestamps();
 
+                $table->index('status');
+                $table->index('solved_by');
+
                 // Safely resolve user table for foreign key
                 $userTable = $this->resolveUserTable();
                 if ($userTable !== null) {
