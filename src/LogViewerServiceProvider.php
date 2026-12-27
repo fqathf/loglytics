@@ -2,27 +2,45 @@
 
 namespace Fqathf\Loglytics;
 
+use Fqathf\Loglytics\Services\LogViewerService;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class LogViewerServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->mergeConfigFrom(__DIR__ . '/../config/loglytics.php', 'loglytics');
+
+        $this->app->bind(LogViewerService::class, function () {
+            return new LogViewerService();
+        });
+    }
+
     public function boot(): void
     {
-        $this->registerConfig();
+        $this->publishAssets();
         $this->registerRoutes();
         $this->registerViews();
         $this->registerMigrations();
         $this->registerGate();
     }
 
-    protected function registerConfig(): void
+    protected function publishAssets(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/loglytics.php', 'loglytics');
+        if ($this->app->runningInConsole()) {
+            $this->publishes([
+                __DIR__ . '/../config/loglytics.php' => config_path('loglytics.php'),
+            ], 'loglytics-config');
 
-        $this->publishes([
-            __DIR__ . '/../config/loglytics.php' => config_path('loglytics.php'),
-        ], 'loglytics-config');
+            $this->publishes([
+                __DIR__ . '/../resources/views' => resource_path('views/vendor/loglytics'),
+            ], 'loglytics-views');
+
+            $this->publishes([
+                __DIR__ . '/../database/migrations/create_log_bug_statuses_table.php' => database_path('migrations/' . date('Y_m_d_His') . '_create_log_bug_statuses_table.php'),
+            ], 'loglytics-migrations');
+        }
     }
 
     protected function registerRoutes(): void
@@ -33,26 +51,18 @@ class LogViewerServiceProvider extends ServiceProvider
     protected function registerViews(): void
     {
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'loglytics');
-
-        $this->publishes([
-            __DIR__ . '/../resources/views' => resource_path('views/vendor/loglytics'),
-        ], 'loglytics-views');
     }
 
     protected function registerMigrations(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->publishes([
-                __DIR__ . '/../database/migrations/create_log_bug_statuses_table.php' => database_path('migrations/' . date('Y_m_d_His') . '_create_log_bug_statuses_table.php'),
-            ], 'loglytics-migrations');
-
             $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
         }
     }
 
     /**
-     * Register authorization gate if configured.
-     * Users can define this gate in their AuthServiceProvider:
+     * Register a deny-by-default fallback authorization gate if configured.
+     * Users should define this gate in their AuthServiceProvider or AppServiceProvider:
      *
      *   Gate::define('viewLogViewer', function ($user) {
      *       return $user->isAdmin();
@@ -61,12 +71,14 @@ class LogViewerServiceProvider extends ServiceProvider
     protected function registerGate(): void
     {
         $config = config('loglytics.authorization', []);
-        if (empty($config['enabled']) || empty($config['gate'])) return;
+        if (empty($config['enabled']) || empty($config['gate']) || !is_string($config['gate'])) {
+            return;
+        }
 
         $gateName = $config['gate'];
 
-        if (! Gate::has($gateName)) {
-            Gate::define($gateName, fn($user) => false);
+        if (!Gate::has($gateName)) {
+            Gate::define($gateName, fn ($user = null) => false);
         }
     }
 }

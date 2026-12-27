@@ -6,8 +6,8 @@ return [
     | Route Configuration
     |--------------------------------------------------------------------------
     |
-    | Atur prefix URL, middleware, dan domain untuk route Loglytics.
-    | Tambahkan middleware 'auth' dan 'admin' untuk keamanan lebih ketat.
+    | Configure the URL prefix, middleware stack, and optional domain for
+    | Loglytics routes. Add 'auth' or custom middleware for strict access.
     |
     */
     'route' => [
@@ -21,18 +21,20 @@ return [
     | Authorization
     |--------------------------------------------------------------------------
     |
-    | Konfigurasi otorisasi akses ke log viewer.
-    | 
-    | - 'gate': Nama gate Laravel yang akan dipanggil (e.g. 'viewLogViewer')
-    | - 'allow_only': Array of user IDs yang diizinkan (kosongkan = semua user)
-    | - 'redirect_to': Route redirect jika tidak authorized
+    | Control who can access the log viewer. When 'enabled' is true, access
+    | fails closed unless granted by 'gate' or 'allow_only'.
+    |
+    | - 'gate': Laravel Gate ability name (e.g. 'viewLogViewer')
+    | - 'allow_only': Array of allowed user IDs (integers or UUID strings)
+    | - 'redirect_to': Optional redirect URL for unauthorized web requests
+    |                  (leave null to return HTTP 403 Forbidden)
     |
     */
     'authorization' => [
         'enabled' => false,
         'gate' => null, // e.g. 'viewLogViewer'
-        'allow_only' => [], // e.g. [1, 2, 3] atau ['admin']
-        'redirect_to' => '/',
+        'allow_only' => [], // e.g. [1, 2, 3] or ['550e8400-e29b-41d4-a716-446655440000']
+        'redirect_to' => null,
     ],
 
     /*
@@ -40,7 +42,7 @@ return [
     | Rate Limiting
     |--------------------------------------------------------------------------
     |
-    | Batasi jumlah request per menit untuk write operations.
+    | Limit requests per decay window for write operations (archive, status).
     |
     */
     'rate_limit' => [
@@ -61,10 +63,10 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Log File Configurations
+    | Log File Configuration
     |--------------------------------------------------------------------------
     */
-    'log_path' => null, // null = storage_path('logs'), atau absolute path
+    'log_path' => null, // null = storage_path('logs'), or an absolute path
     'allowed_extensions' => ['log'],
     'max_file_size' => 20971520, // 20 MB
     'max_entries' => 2000,
@@ -74,15 +76,15 @@ return [
     | Caching
     |--------------------------------------------------------------------------
     |
-    | Cache parsed log results untuk performa lebih baik.
-    | Set ke false untuk disable caching (berguna untuk development).
+    | Cache parsed log results for faster dashboard loads. Invalidated
+    | automatically on status changes, archiving, or file modifications.
     |
     */
     'cache' => [
         'enabled' => true,
         'prefix' => 'loglytics',
-        'ttl' => 60, // detik
-        'store' => null, // null = default store, atau nama store khusus (e.g. 'redis', 'memcached')
+        'ttl' => 60, // seconds
+        'store' => null, // null = default cache store, or a dedicated store (e.g. 'redis')
     ],
 
     /*
